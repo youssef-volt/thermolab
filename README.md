@@ -1,3 +1,59 @@
 # ThermoLab
 
-A simulated thermal control comparison.
+Three controllers, one simulated hot plate, and the same 95 W power limit. Compare how PID, LQI, and MPC heat a load and respond when the room gets colder or the load draws heat away.
+
+![Simulated load temperature and heater power, on common axes for all three conditions](figures/response.png)
+
+[Watch the heavier-load trial](figures/cold_load.gif). The plots and animation use noise seed 0. The table below uses all 12 paired seeds.
+
+## Reproduce it
+
+Requires Python 3.10 or later.
+
+```sh
+python -m pip install -r requirements.txt
+python bench.py
+python -m unittest discover -s tests -v
+```
+
+`bench.py` regenerates both figures, the README table, and `results/bench.json`. No hardware, data download, or external service is needed.
+
+## Plant and comparison
+
+```text
+heater power → [plate thermal mass] ⇄ [load thermal mass] → heat extraction
+                        ↓                       ↓
+                   ambient loss            ambient loss
+```
+
+The Euler model updates every 2 s. Heat transfer between plate and load is proportional to their temperature difference and cancels in the total energy balance. The nominal plate and load have heat capacities of 140 and 200 J/K. Their coupling is 5 W/K; their losses to ambient are 1.1 and 0.6 W/K. The controller starts with the nominal parameters in every trial. It is not told when the actual ambient or heat extraction changes.
+
+- **PID:** load-temperature feedback, filtered derivative on measurement, nominal steady-state power, and conditional integration at the limits.
+- **LQI:** plate and load feedback plus the integrated load error. The gain is obtained by iterating the discrete Riccati equation. Heater saturation uses the same bounds and conditional integration as PID.
+- **MPC:** plate and load feedback with a receding 90 s horizon. A fixed-length projected solve penalises prediction error, deviation from nominal heater power, and power changes. The heater command is bounded at every predicted step. It has no integral or offset observer.
+
+All runs start at 22 °C. The target is 47 °C until 700 s, then 42 °C. Within a scenario and seed, the controllers see the same disturbance profile and additive measurement-noise draws (0.15 °C standard deviation per sensor). In the draft case the ambient drops by 5 °C at 450 s. In the cold-load case the load heat capacity is 265 J/K, coupling is 4.2 W/K, and 38 W is drawn from the load between 470 and 530 s. The cold-load case changes both the plant and a disturbance; it does not isolate their effects.
+
+## Results
+
+MPC had the lowest average tracking error in all three settings at these tunings. LQI first reached the warm-up band sooner in each setting, but it also overshot more. In the heavier-load trial, MPC took longer to enter the warm-up band than either alternative. The table includes those tradeoffs rather than ranking controllers by a single score.
+
+<!-- results:start -->
+| Scenario | Controller | MAE (°C) | Warm-up first entry (s) | Overshoot (°C) | Plate peak (°C) | Energy (Wh) | At either power limit (%) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| nominal | PID | 2.56 ± 0.010 | 154 (12/12) | 0.59 | 51.25 | 12.33 | 13.00 |
+| nominal | LQI | 2.52 ± 0.005 | 148 (12/12) | 0.97 | 52.05 | 12.30 | 14.98 |
+| nominal | MPC | 2.35 ± 0.002 | 152 (12/12) | 0.03 | 51.50 | 12.30 | 14.91 |
+| draft | PID | 2.65 ± 0.007 | 154 (12/12) | 0.59 | 51.25 | 13.34 | 11.59 |
+| draft | LQI | 2.61 ± 0.008 | 148 (12/12) | 0.97 | 52.05 | 13.40 | 14.02 |
+| draft | MPC | 2.55 ± 0.004 | 152 (12/12) | 0.03 | 51.50 | 13.22 | 13.78 |
+| cold load | PID | 3.50 ± 0.004 | 190 (12/12) | 0.65 | 54.14 | 13.56 | 16.07 |
+| cold load | LQI | 3.68 ± 0.006 | 184 (12/12) | 1.20 | 54.84 | 13.53 | 17.89 |
+| cold load | MPC | 3.39 ± 0.005 | 200 (12/12) | 0.00 | 52.70 | 13.29 | 17.39 |
+<!-- results:end -->
+
+MAE is load-temperature mean absolute error over the 900 s trial, including warm-up and the downward setpoint change. The table gives the mean over 12 seeds. The ± value is sample standard deviation across those seeds, not a confidence interval. Warm-up is the first time the load reaches 46 °C during the initial period, not settling time; the count in parentheses is the number of seeds for which it happened. Overshoot is relative to 47 °C before 450 s. Energy covers only heater input, excluding control electronics and heat taken out of the load.
+
+## Limits
+
+These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients, sensor lag and actuator delays. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in the table is a measurement, not a guaranteed bound. This is not firmware or a safety design for a physical heater.

@@ -1,0 +1,171 @@
+"""Two-node thermal plant and three controllers. Units: seconds, degrees C, watts, joules."""
+from dataclasses import dataclass
+
+import numpy as np
+
+DT = 2.0
+MAX_W = 95.0
+AMBIENT = 22.0
+
+
+@dataclass(frozen=True)
+class Plant:
+    plate_j_per_k: float = 140.0
+    load_j_per_k: float = 200.0
+    coupling_w_per_k: float = 5.0
+    plate_loss_w_per_k: float = 1.1
+    load_loss_w_per_k: float = 0.6
+
+    def step(self, x, watts, ambient_c, extraction_w=0.0):
+        plate, load = x
+        transfer = self.coupling_w_per_k * (plate - load)
+        dplate = (watts - transfer - self.plate_loss_w_per_k * (plate - ambient_c))
+        dload = (transfer - extraction_w - self.load_loss_w_per_k * (load - ambient_c))
+        return np.array([plate + DT * dplate / self.plate_j_per_k,
+                         load + DT * dload / self.load_j_per_k])
+
+    def linear(self):
+        """Exact discrete form of the Euler model, relative to nominal ambient."""
+        a = np.column_stack([self.step(e, 0, 0) for e in np.eye(2)])
+        b = self.step(np.zeros(2), 1, 0)
+        return a, b
+
+    def equilibrium(self, setpoint):
+        load = setpoint - AMBIENT
+        plate = load * (1.0 + self.load_loss_w_per_k / self.coupling_w_per_k)
+        power = self.plate_loss_w_per_k * plate + self.load_loss_w_per_k * load
+        return np.array([plate, load]), power
+
+
+NOMINAL = Plant()
+
+
+def saturate(watts):
+    return float(np.clip(watts, 0.0, MAX_W))
+
+
+class PID:
+    def __init__(self, plant=NOMINAL):
+        self.plant = plant
+        self.integral = 0.0
+        self.last_load = None
+        self.derivative = 0.0
+
+    def update(self, readings, target):
+        _, feed = self.plant.equilibrium(target)
+        load = readings[1]
+        if self.last_load is not None:
+            rate = (load - self.last_load) / DT
+            self.derivative = 0.8 * self.derivative + 0.2 * rate
+        self.last_load = load
+        err = target - load
+        base = feed + 8.0 * err - 30.0 * self.derivative
+        raw = base + self.integral
+        if 0.0 < raw < MAX_W or (raw >= MAX_W and err < 0) or (raw <= 0 and err > 0):
+            self.integral += 0.035 * err * DT
+        return saturate(base + self.integral)
+
+
+def lqr(a, b, q, r):
+    """Iterate the discrete Riccati equation for one input."""
+    b = b[:, None]
+    p = q.copy()
+    for _ in range(12000):
+        gain = (b.T @ p @ a) / (r + (b.T @ p @ b).item())
+        nxt = q + a.T @ p @ (a - b @ gain)
+        if np.max(np.abs(nxt - p)) < 1e-8:
+            return gain[0]
+        p = nxt
+    raise RuntimeError('Riccati iteration did not converge')
+
+
+class LQI:
+    def __init__(self, plant=NOMINAL):
+        self.plant = plant
+        a, b = plant.linear()
+        aa = np.block([[a, np.zeros((2, 1))], [np.array([[0., DT]]), np.ones((1, 1))]])
+        self.k = lqr(aa, np.r_[b, 0.0], np.diag([0.15, 12.0, 0.004]), 0.20)
+        self.integral = 0.0
+
+    def update(self, readings, target):
+        target_state, feed = self.plant.equilibrium(target)
+        err = readings - AMBIENT - target_state
+        base = feed - self.k[:2] @ err
+        raw = base - self.k[2] * self.integral
+        if 0.0 < raw < MAX_W or (raw >= MAX_W and err[1] > 0) or (raw <= 0 and err[1] < 0):
+            self.integral += DT * err[1]
+        return saturate(base - self.k[2] * self.integral)
+
+
+class MPC:
+    """Receding-horizon linear control with hard heater box limits and a power-slew penalty."""
+    def __init__(self, plant=NOMINAL, horizon=45):
+        self.plant = plant
+        self.a, b = plant.linear()
+        self.horizon = horizon
+        self.f = np.vstack([np.linalg.matrix_power(self.a, k + 1) for k in range(horizon)])
+        self.g = np.zeros((2 * horizon, horizon))
+        impulse = [np.linalg.matrix_power(self.a, k) @ b for k in range(horizon)]
+        for j in range(horizon):
+            self.g[2*j:, j] = np.array(impulse[:horizon-j]).ravel()
+        self.weights = np.tile([0.25, 16.0], horizon)
+        d = np.eye(horizon) - np.eye(horizon, k=-1)
+        self.slew = 0.18 * d.T @ d
+        self.h = self.g.T @ (self.weights[:, None] * self.g) + 0.05 * np.eye(horizon) + self.slew
+        self.inv_lip = 1.0 / np.linalg.eigvalsh(self.h)[-1]
+        self.u = np.zeros(horizon)
+        self.last = 0.0
+
+    def update(self, readings, target):
+        target_state, feed = self.plant.equilibrium(target)
+        e = self.f @ (readings - AMBIENT) - np.tile(target_state, self.horizon)
+        c = self.g.T @ (self.weights * e) - 0.05 * feed
+        c[0] -= 0.18 * self.last
+        z = self.u.copy()
+        for i in range(1, 36):
+            prev = self.u
+            self.u = np.clip(z - self.inv_lip * (self.h @ z + c), 0, MAX_W)
+            z = self.u + (i - 1) / (i + 2) * (self.u - prev)
+        self.last = float(self.u[0])
+        self.u = np.r_[self.u[1:], self.u[-1]]
+        return self.last
+
+
+CONTROLLERS = {'PID': PID, 'LQI': LQI, 'MPC': MPC}
+
+
+def simulate(controller, scenario, seed=0):
+    """Same noisy sensors and disturbances for all controllers within a paired trial."""
+    rng = np.random.default_rng(seed)
+    t = DT * np.arange(451)
+    loads = {
+        'nominal': (NOMINAL, np.full(t.shape, AMBIENT), np.zeros_like(t)),
+        'draft': (NOMINAL, AMBIENT - 5.0 * (t >= 450), np.zeros_like(t)),
+        'cold load': (Plant(load_j_per_k=265, coupling_w_per_k=4.2),
+                      np.full(t.shape, AMBIENT), 38.0 * ((t >= 470) & (t < 530))),
+    }
+    plant, ambient, extraction = loads[scenario]
+    x = np.array([AMBIENT, AMBIENT])
+    control = CONTROLLERS[controller]()
+    trace = []
+    for k, ts in enumerate(t):
+        target = 47.0 if ts < 700 else 42.0
+        readings = x + rng.normal(0, 0.15, 2)
+        watts = control.update(readings, target)
+        trace.append([ts, target, *x, watts, extraction[k], ambient[k]])
+        if k + 1 < len(t):
+            x = plant.step(x, watts, ambient[k], extraction[k])
+    return np.array(trace)
+
+
+def metrics(trace):
+    t, target, plate, load, watts, _, _ = trace.T
+    err = load - target
+    heat = t < 450
+    in_band = np.flatnonzero((load >= 46.0) & heat)
+    return {'mean_abs_error_c': float(np.mean(np.abs(err))),
+            'initial_overshoot_c': max(0.0, float(np.max(err[heat]))),
+            'first_within_1c_s': float(t[in_band[0]]) if len(in_band) else None,
+            'plate_peak_c': float(np.max(plate)),
+            'heater_wh': float(np.sum(watts[:-1]) * DT / 3600),
+            'saturated_pct': float(100 * np.mean((watts[:-1] < 1e-6) | (watts[:-1] > MAX_W - 1e-6)))}

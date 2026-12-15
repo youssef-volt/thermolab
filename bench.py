@@ -1,0 +1,124 @@
+"""Regenerate the simulated trials, figures, and measured README table."""
+import json
+from pathlib import Path
+from statistics import mean, stdev
+
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+from matplotlib.animation import FuncAnimation, PillowWriter
+import numpy as np
+
+from thermal import CONTROLLERS, MAX_W, metrics, simulate
+
+ROOT = Path(__file__).resolve().parent
+SCENARIOS = ('nominal', 'draft', 'cold load')
+SEEDS = range(12)
+COLORS = {'PID': '#087a8b', 'LQI': '#bd4c15', 'MPC': '#6943af'}
+START = '<!-- results:start -->'
+END = '<!-- results:end -->'
+
+
+def measure():
+    rows = []
+    demo = {}
+    for scenario in SCENARIOS:
+        for name in CONTROLLERS:
+            for seed in SEEDS:
+                run = simulate(name, scenario, seed)
+                if seed == 0:
+                    demo[(scenario, name)] = run
+                rows.append(dict(scenario=scenario, controller=name, seed=seed, **metrics(run)))
+    return rows, demo
+
+
+def table(rows):
+    out = [START, '| Scenario | Controller | MAE (°C) | Warm-up first entry (s) | Overshoot (°C) | Plate peak (°C) | Energy (Wh) | At either power limit (%) |',
+           '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for scen in SCENARIOS:
+        for name in CONTROLLERS:
+            subset = [r for r in rows if r['scenario'] == scen and r['controller'] == name]
+            assert len(subset) == len(SEEDS)
+            a = [r['mean_abs_error_c'] for r in subset]
+            hit = [r['first_within_1c_s'] for r in subset if r['first_within_1c_s'] is not None]
+            entry = f'{mean(hit):.0f} ({len(hit)}/{len(subset)})' if hit else 'n/a (0)'
+            out.append(f'| {scen} | {name} | {mean(a):.2f} ± {stdev(a):.3f} | {entry} | '
+                       + ' | '.join(f'{mean(r[k] for r in subset):.2f}' for k in
+                                    ('initial_overshoot_c', 'plate_peak_c', 'heater_wh', 'saturated_pct')) + ' |')
+    return '\n'.join([*out, END])
+
+
+def style(ax):
+    ax.grid(alpha=.2)
+    ax.spines[['top', 'right']].set_visible(False)
+
+
+def plots(demo):
+    fig, ax = plt.subplots(2, 3, figsize=(12, 5.2), sharex=True, sharey='row', layout='constrained')
+    for i, scenario in enumerate(SCENARIOS):
+        run = demo[(scenario, 'PID')]
+        ax[0, i].plot(run[:, 0], run[:, 1], 'k--', lw=1, label='setpoint')
+        for name in CONTROLLERS:
+            run = demo[(scenario, name)]
+            ax[0, i].plot(run[:, 0], run[:, 3], label=name, color=COLORS[name])
+            ax[1, i].plot(run[:, 0], run[:, 4], color=COLORS[name], lw=1)
+        if scenario == 'draft':
+            for p in ax[:, i]:
+                p.axvspan(450, 900, color='#bbc8d2', alpha=.3)
+        if scenario == 'cold load':
+            for p in ax[:, i]:
+                p.axvspan(470, 530, color='#bbc8d2', alpha=.5)
+        ax[0, i].set_title(scenario.capitalize())
+        ax[1, i].set_xlabel('Time (s)')
+        ax[1, i].set_ylim(-4, MAX_W + 5)
+        for p in ax[:, i]:
+            style(p)
+    ax[0, 0].set_ylabel('Load temperature (°C)')
+    ax[1, 0].set_ylabel('Heater power (W)')
+    ax[0, 0].legend(loc='lower right', ncols=2, fontsize=8)
+    fig.suptitle('One paired simulation per condition | fixed noise seed 0')
+    fig.savefig(ROOT / 'figures/response.png', dpi=150)
+    plt.close(fig)
+
+
+def animate(demo):
+    scenario = 'cold load'
+    fig, ax = plt.subplots(figsize=(6.1, 3.4), layout='constrained')
+    run = demo[(scenario, 'PID')]
+    ax.plot(run[:, 0], run[:, 1], 'k--', lw=1.1, label='setpoint')
+    ax.axvspan(470, 530, color='#bbc8d2', alpha=.5, label='heat extraction')
+    curves = {name: ax.plot([], [], color=COLORS[name], label=name)[0] for name in CONTROLLERS}
+    ax.legend(loc='lower right', ncols=2, fontsize=8)
+    ax.set(xlim=(0, 900), ylim=(21, 50), xlabel='Simulation time (s)', ylabel='Load temperature (°C)',
+           title='Heavier load and a temporary heat draw')
+    style(ax)
+    times = np.linspace(1, len(run), 65).astype(int)
+
+    def frame(n):
+        for name, line in curves.items():
+            values = demo[(scenario, name)][:n]
+            line.set_data(values[:, 0], values[:, 3])
+        return list(curves.values())
+
+    movie = FuncAnimation(fig, frame, frames=times, blit=False, repeat=False)
+    movie.save(ROOT / 'figures/cold_load.gif', writer=PillowWriter(fps=9), dpi=95)
+    plt.close(fig)
+
+
+def main():
+    rows, demo = measure()
+    (ROOT / 'results').mkdir(exist_ok=True)
+    (ROOT / 'figures').mkdir(exist_ok=True)
+    (ROOT / 'results/bench.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
+    plots(demo)
+    animate(demo)
+    dest = ROOT / 'README.md'
+    text = dest.read_text()
+    before = text.index(START)
+    after = text.index(END, before) + len(END)
+    dest.write_text(text[:before] + table(rows) + text[after:])
+    print(f'Wrote {len(rows)} simulated trial records, two figures and the README table.')
+
+
+if __name__ == '__main__':
+    main()
