@@ -48,6 +48,40 @@ def table(rows):
     return '\n'.join([*out, END])
 
 
+LAG_TAUS = (0.0, 5.0, 15.0, 30.0)
+LAG_START = '<!-- lag:start -->'
+LAG_END = '<!-- lag:end -->'
+
+
+def lag_rows():
+    """The nominal scenario, all seeds, with the sensor given a response time it did not have."""
+    rows = []
+    for tau in LAG_TAUS:
+        for name in CONTROLLERS:
+            for seed in SEEDS:
+                run = simulate(name, 'nominal', seed, sensor_tau_s=tau)
+                rows.append(dict(tau_s=tau, controller=name, seed=seed, **metrics(run)))
+    return rows
+
+
+def lag_table(rows):
+    out = [LAG_START,
+           '| Sensor time constant (s) | Controller | MAE (°C) | Overshoot (°C) | '
+           'Plate peak (°C) | Energy (Wh) |',
+           '| ---: | --- | ---: | ---: | ---: | ---: |']
+    for tau in LAG_TAUS:
+        for name in CONTROLLERS:
+            subset = [r for r in rows if r['tau_s'] == tau and r['controller'] == name]
+            assert len(subset) == len(SEEDS)
+            out.append('| %g | %s | %.2f ± %.3f | %.2f | %.2f | %.1f |' % (
+                tau, name, mean(r['mean_abs_error_c'] for r in subset),
+                stdev(r['mean_abs_error_c'] for r in subset),
+                mean(r['initial_overshoot_c'] for r in subset),
+                mean(r['plate_peak_c'] for r in subset),
+                mean(r['heater_wh'] for r in subset)))
+    return '\n'.join([*out, LAG_END])
+
+
 def style(ax):
     ax.grid(alpha=.2)
     ax.spines[['top', 'right']].set_visible(False)
@@ -107,6 +141,7 @@ def animate(demo):
 
 def main():
     rows, demo = measure()
+    lag = lag_rows()
     (ROOT / 'results').mkdir(exist_ok=True)
     (ROOT / 'figures').mkdir(exist_ok=True)
     (ROOT / 'results/bench.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
@@ -116,8 +151,11 @@ def main():
     text = dest.read_text()
     before = text.index(START)
     after = text.index(END, before) + len(END)
-    dest.write_text(text[:before] + table(rows) + text[after:])
-    print(f'Wrote {len(rows)} simulated trial records, two figures and the README table.')
+    text = text[:before] + table(rows) + text[after:]
+    before = text.index(LAG_START)
+    after = text.index(LAG_END, before) + len(LAG_END)
+    dest.write_text(text[:before] + lag_table(lag) + text[after:])
+    print(f'Wrote {len(rows)} simulated trial records, two figures and the README tables.')
 
 
 if __name__ == '__main__':

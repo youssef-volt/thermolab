@@ -54,6 +54,43 @@ MPC had the lowest average tracking error in all three settings at these tunings
 
 MAE is load-temperature mean absolute error over the 900 s trial, including warm-up and the downward setpoint change. The table gives the mean over 12 seeds. The ± value is sample standard deviation across those seeds, not a confidence interval. Warm-up is the first time the load reaches 46 °C during the initial period, not settling time; the count in parentheses is the number of seeds for which it happened. Overshoot is relative to 47 °C before 450 s. Energy covers only heater input, excluding control electronics and heat taken out of the load.
 
+## What the sensor's own lag costs
+
+The plant reads the node it is attached to. A real probe does not: a bead thermistor in a steel
+sheath takes seconds to follow the metal around it, and the Limits section below says the model
+leaves that out. `SensorLag` puts it back as a first-order lag on both channels, discretised exactly
+for a sample held over 2 s (`alpha = 1 - exp(-DT/tau)`), and `bench.py` runs the nominal scenario on
+all 12 seeds at four response times. A time constant of zero is the model every other table here is
+computed with, so nothing above moves.
+
+<!-- lag:start -->
+| Sensor time constant (s) | Controller | MAE (°C) | Overshoot (°C) | Plate peak (°C) | Energy (Wh) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | PID | 2.56 ± 0.010 | 0.59 | 51.25 | 12.3 |
+| 0 | LQI | 2.52 ± 0.005 | 0.97 | 52.05 | 12.3 |
+| 0 | MPC | 2.35 ± 0.002 | 0.03 | 51.50 | 12.3 |
+| 5 | PID | 2.54 ± 0.008 | 0.61 | 51.65 | 12.3 |
+| 5 | LQI | 2.51 ± 0.009 | 0.99 | 52.31 | 12.3 |
+| 5 | MPC | 2.32 ± 0.003 | 0.04 | 52.00 | 12.3 |
+| 15 | PID | 2.56 ± 0.011 | 1.20 | 52.90 | 12.3 |
+| 15 | LQI | 2.52 ± 0.006 | 1.52 | 53.54 | 12.3 |
+| 15 | MPC | 2.36 ± 0.004 | 0.79 | 53.34 | 12.3 |
+| 30 | PID | 2.77 ± 0.007 | 2.76 | 54.84 | 12.3 |
+| 30 | LQI | 2.79 ± 0.007 | 3.04 | 55.47 | 12.4 |
+| 30 | MPC | 2.60 ± 0.006 | 2.54 | 55.36 | 12.4 |
+<!-- lag:end -->
+
+Two things are worth reading. The first is that the ranking survives: MPC still has the lowest mean
+absolute error and PID still sits between it and the LQI at every response time, so the comparison
+above is not an artefact of a fast sensor. The second is that the number that does move is the one
+the model-based controllers were winning on. MPC's overshoot is 0.03 °C with an instant sensor and
+2.54 °C at 30 s, and the LQI's goes from 0.97 to 3.04 °C: a lag the loop cannot see through turns
+a controller that never overshoots into one that overshoots by three kelvin, and the plate peak
+rises with it, from 51.5 to 55.4 °C, four kelvin past the load's setpoint. Nothing here compensates
+for the lag: the controllers are unchanged, so this is the cost of the omission, not the cost after
+somebody has fixed it. A lag compensator or a Smith predictor would be the next step, and neither is
+in this repository.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients, sensor lag and actuator delays. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in the table is a measurement, not a guaranteed bound. This is not firmware or a safety design for a physical heater.

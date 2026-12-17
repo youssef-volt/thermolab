@@ -134,9 +134,33 @@ class MPC:
 CONTROLLERS = {'PID': PID, 'LQI': LQI, 'MPC': MPC}
 
 
-def simulate(controller, scenario, seed=0):
+class SensorLag:
+    """A first-order lag on both channels: a thermistor's own response time, which the model omits.
+
+    A probe does not report the temperature it is touching, it reports where it has got to. The lag
+    is discretised exactly for a step held over one sample: alpha = 1 - exp(-DT / tau), so the state
+    at the end of a sample is the input's, not Euler's approximation of it. tau = 0 is the published
+    model, with the sensor reading the node it is attached to.
+    """
+
+    def __init__(self, tau_s=0.0):
+        self.tau_s = float(tau_s)
+        self.alpha = 0.0 if self.tau_s <= 0 else 1.0 - np.exp(-DT / self.tau_s)
+        self.state = None
+
+    def __call__(self, truth):
+        if self.alpha <= 0.0:
+            return np.array(truth, dtype=float)
+        if self.state is None:
+            self.state = np.array(truth, dtype=float)
+        self.state = self.state + self.alpha * (np.asarray(truth, dtype=float) - self.state)
+        return self.state.copy()
+
+
+def simulate(controller, scenario, seed=0, sensor_tau_s=0.0):
     """Same noisy sensors and disturbances for all controllers within a paired trial."""
     rng = np.random.default_rng(seed)
+    sensor = SensorLag(sensor_tau_s)
     t = DT * np.arange(451)
     loads = {
         'nominal': (NOMINAL, np.full(t.shape, AMBIENT), np.zeros_like(t)),
@@ -150,7 +174,7 @@ def simulate(controller, scenario, seed=0):
     trace = []
     for k, ts in enumerate(t):
         target = 47.0 if ts < 700 else 42.0
-        readings = x + rng.normal(0, 0.15, 2)
+        readings = sensor(x) + rng.normal(0, 0.15, 2)
         watts = control.update(readings, target)
         trace.append([ts, target, *x, watts, extraction[k], ambient[k]])
         if k + 1 < len(t):
