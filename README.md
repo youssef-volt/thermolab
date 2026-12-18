@@ -208,6 +208,42 @@ cost of the omission, not the cost after somebody has fixed it: a controller tha
 actuator, or an MPC that carried the element's lag in its prediction, would do better and neither is
 in this repository.
 
+## Compensating the probe's lag, and what it costs the heater
+
+The sensor section measures what a 30 s probe costs, and the Limits say nothing here compensates for
+it. A first-order lag has an exact inverse: the temperature the probe is heading for is its reading
+plus its own rate of change times the lag, `T_est = T_meas + tau dT/dt`. `LeadCompensated` wraps any
+controller with that estimate, and `bench.lead_rows` runs the same MPC five ways:
+
+```bash
+python3 -c "from thermolab import bench; print(bench.lead_markdown(bench.lead_rows()))"
+```
+```
+| case | plate peak | overshoot | heater chatter |
+| --- | ---: | ---: | ---: |
+| fast sensor, no compensation | 51.49 C | 0.03 C | 1.95 W |
+| 30 s probe, no compensation | 55.39 C | 2.56 C | 2.02 W |
+| 30 s probe, lead | 51.35 C | 0.05 C | 17.12 W |
+| 30 s probe, lead and a 10 s filter | 51.09 C | 0.02 C | 3.37 W |
+| 30 s probe, lead with the wrong tau (15 s) | 53.33 C | 1.06 C | 9.01 W |
+```
+
+The compensation removes the entire cost of the probe: the peak comes back from 55.39 C to 51.35 C,
+against 51.49 C with a fast sensor, and the overshoot from 2.56 C to 0.05 C. That is the sense in which
+the lag was never a fundamental limit - it is a modelling error, and a controller that knows the model
+can undo it.
+
+What it costs is in the last column. The raw derivative multiplies the probe's own noise by
+`tau / DT` = 15, so the heater chatter goes from 2.02 W to 17.12 W - the element would be asked to
+swing eight times as hard, which is the difference between a design and a datasheet. Filtering the
+derivative with a 10 s low-pass keeps almost all of the benefit, 0.02 C of overshoot, for 3.37 W: under
+twice the chatter of no compensation at all.
+
+The third row is the honest caveat. Give the compensator the wrong lag - half the real one - and it
+recovers half the overshoot and doubles the chatter, so the estimate is only as good as the number in
+it. A probe whose time constant is unknown needs that measured before the compensation is worth
+having.
+
 ## The heater cannot cool, and what a fan would and would not buy
 
 With the element off the only way out is convection, so the fall from 60 C to 40 C is set by the
@@ -243,9 +279,11 @@ These are simulated results for one plant model, controller tuning, and disturba
   hotter than the lumped model, because the loss moves to the rim and the rim is on the far side of
   the core-to-edge conduction. So the single-node tables are optimistic by a few kelvin, and the
   split's conduction is swept rather than measured. Sensor lag and actuator lag are not in the model the
-tables above are computed with, but the two sections above measure what each costs - a first-order
-sensor lag on both channels, and on the heater a first-order lag plus whole samples of dead time -
-and nothing here compensates for either. The heater cannot cool actively, and the section above prices
+tables above are computed with, but the sections above measure what each costs - a first-order sensor
+lag on both channels, and on the heater a first-order lag plus whole samples of dead time. The sensor
+lag can be compensated: `LeadCompensated` inverts it exactly and brings a 30 s probe back to the fast
+sensor's peak, at 1.7x the heater chatter with a filtered derivative and 8.5x without. The actuator lag
+is still uncompensated. The heater cannot cool actively, and the section above prices
   what that means: a fall from 60 C to 40 C takes 158 s in still air and 84 s with twice the
   convection, and the same fan doubles the power needed to hold 47 C, from 45.8 W to 91.6 W, which is
   the whole element - at four times the convection the cell cannot hold that setpoint at all. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in

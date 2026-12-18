@@ -123,6 +123,45 @@ GUARD_START = '<!-- guard:start -->'
 GUARD_END = '<!-- guard:end -->'
 
 
+def lead_rows(scenario="nominal", seed=0):
+    """What compensating the probe's lag buys, and what it costs in heater chatter.
+
+    The sensor section measures what a 30 s probe costs and the Limits say nothing compensates for it.
+    This runs the same controller four ways: against a fast sensor, against a lagged one, and against a
+    lagged one through a lead compensator - the exact inverse of a first-order lag - raw and filtered.
+    """
+    import numpy as np
+    import thermal
+    cases = [
+        ("fast sensor, no compensation", lambda: thermal.MPC(), 0.0),
+        ("30 s probe, no compensation", lambda: thermal.MPC(), 30.0),
+        ("30 s probe, lead", lambda: thermal.LeadCompensated(thermal.MPC(), 30.0), 30.0),
+        ("30 s probe, lead and a 10 s filter",
+         lambda: thermal.LeadCompensated(thermal.MPC(), 30.0, 10.0), 30.0),
+        ("30 s probe, lead with the wrong tau (15 s)",
+         lambda: thermal.LeadCompensated(thermal.MPC(), 15.0), 30.0),
+    ]
+    rows = []
+    for label, factory, tau in cases:
+        trace = thermal.simulate(factory, scenario, seed, sensor_tau_s=tau)
+        m = thermal.metrics(trace)
+        watts = np.array([row[4] for row in trace], dtype=float)
+        steps = np.abs(np.diff(watts))
+        rows.append({"case": label, "peak_c": m["plate_peak_c"],
+                     "overshoot_c": m["initial_overshoot_c"],
+                     "chatter_w": float(np.sqrt((steps ** 2).mean()))})
+    return rows
+
+
+def lead_markdown(rows):
+    lines = ["| case | plate peak | overshoot | heater chatter |",
+             "| --- | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %s | %.2f C | %.2f C | %.2f W |" % (
+            r["case"], r["peak_c"], r["overshoot_c"], r["chatter_w"]))
+    return "\n".join(lines)
+
+
 def guard_rows(seeds=range(6)):
     """MPC with and without a plate-temperature guard, at a fast sensor and at a 30 s one."""
     from thermal import MPC

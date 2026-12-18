@@ -1,6 +1,8 @@
 """Two-node thermal plant and three controllers. Units: seconds, degrees C, watts, joules."""
 from dataclasses import dataclass
 
+import math
+
 import numpy as np
 
 DT = 2.0
@@ -294,6 +296,43 @@ class ActuatorLag:
             self.state = self.state + self.alpha * (w - self.state)
             w = self.state
         return w
+
+
+class LeadCompensated:
+    """A controller fed an estimate of the temperature the probe has not reached yet.
+
+    The sensor section measures what a lagged probe costs, and the Limits say nothing here compensates
+    for it. This is the cheapest compensation there is: a first-order lag has an exact inverse, so the
+    probe's reading plus its own rate of change times the lag is the temperature the probe is heading
+    for. ``T_est = T_meas + tau dT/dt``, with the derivative taken as a backward difference over one
+    sample, or through a first-order filter of ``filter_tau_s`` when the raw difference is too noisy.
+
+    It is a model-based estimate and it is only as good as the assumed tau: give it the wrong one and
+    it corrects by the wrong amount, which is why the section that uses it sweeps the assumption.
+    """
+
+    def __init__(self, inner, tau_s, filter_tau_s=0.0):
+        self.inner = inner
+        self.tau_s = float(tau_s)
+        self.filter_tau_s = float(filter_tau_s)
+        self._prev = None
+        self._rate = None
+
+    def update(self, readings, target):
+        r = np.asarray(readings, dtype=float)
+        if self._prev is None:
+            self._prev = r.copy()
+            self._rate = np.zeros_like(r)
+        else:
+            raw = (r - self._prev) / DT
+            if self.filter_tau_s > 0.0:
+                a = 1.0 - math.exp(-DT / self.filter_tau_s)
+                self._rate = self._rate + a * (raw - self._rate)
+            else:
+                self._rate = raw
+            self._prev = r.copy()
+        estimate = r + self.tau_s * self._rate
+        return self.inner.update(estimate, target)
 
 
 def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,

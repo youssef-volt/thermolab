@@ -183,6 +183,25 @@ class ThermalTest(unittest.TestCase):
         text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
         self.assertIn(thermal.cooldown_markdown(thermal.cooldown_rows()), text)
 
+    def test_compensating_the_probe_lag_brings_the_peak_back(self):
+        plain = thermal.metrics(thermal.simulate(lambda: thermal.MPC(), 'nominal', 0,
+                                                 sensor_tau_s=30.0))
+        lead = thermal.metrics(thermal.simulate(
+            lambda: thermal.LeadCompensated(thermal.MPC(), 30.0, 10.0), 'nominal', 0,
+            sensor_tau_s=30.0))
+        self.assertLess(lead["initial_overshoot_c"], 0.2 * plain["initial_overshoot_c"])
+        self.assertLess(lead["plate_peak_c"], plain["plate_peak_c"] - 3.0)
+
+    def test_the_raw_lead_compensator_chatters_and_the_filtered_one_does_not(self):
+        rows = bench.lead_rows()
+        plain, raw, filtered = rows[1], rows[2], rows[3]
+        self.assertGreater(raw["chatter_w"], 5.0 * plain["chatter_w"])
+        self.assertLess(filtered["chatter_w"], 2.5 * plain["chatter_w"])
+
+    def test_the_readme_quotes_the_lead_table(self):
+        text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
+        self.assertIn(bench.lead_markdown(bench.lead_rows()), text)
+
     def test_all_controllers_stay_within_power_bounds(self):
         for scenario in bench.SCENARIOS:
             for name in CONTROLLERS:
