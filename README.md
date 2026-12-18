@@ -244,6 +244,39 @@ recovers half the overshoot and doubles the chatter, so the estimate is only as 
 it. A probe whose time constant is unknown needs that measured before the compensation is worth
 having.
 
+## Why the actuator's lag is not the sensor's
+
+The sensor section shows a first-order lag on the measurement can be inverted exactly, and the heater's
+own lag is the same shape - so the same inverse applied to the command ought to buy the same thing.
+`simulate(..., command_lead_tau_s=...)` pre-shapes the controller's output before the actuator sees it,
+and it does not:
+
+```bash
+python3 -c "from thermolab import bench; print(bench.actuator_lead_markdown(bench.actuator_lead_rows()))"
+```
+```
+| case | plate peak | overshoot | heater chatter |
+| --- | ---: | ---: | ---: |
+| no actuator lag | 51.49 C | 0.03 C | 1.95 W |
+| 20 s actuator lag | 52.87 C | 0.82 C | 0.75 W |
+| 20 s lag, command lead 20 s | 51.41 C | 0.75 C | 4.47 W |
+| 20 s lag, command lead 40 s | 51.36 C | 0.74 C | 4.46 W |
+```
+
+The peak comes back - 52.87 C to 51.41 against 51.49 with no lag at all - but the overshoot does not
+move, 0.82 C to 0.75, and the heater chatter goes up sixfold, 0.75 W to 4.47 W. A longer lead changes
+nothing further, which says the residual is not a lag the inverse can reach.
+
+The reason is that the two lags sit in different places. A lagged measurement corrupts what the
+controller *knows*, and an inverse of it restores information. A lagged actuator delays what the
+controller *does*, and the feedback loop is already partly compensating for that: the element's own
+sluggishness keeps the loop stable, and pre-shaping the command simply asks the element for more than it
+can deliver while adding noise to the ask. The dead time in front of the lag is worse than that - a
+sample of delay is information the controller cannot have yet, and no inverse of a pure delay exists.
+
+So the honest summary of the two sections together: a first-order probe lag is compensable and worth
+compensating, a first-order heater lag is mostly not, and the dead time in either path is not at all.
+
 ## The heater cannot cool, and what a fan would and would not buy
 
 With the element off the only way out is convection, so the fall from 60 C to 40 C is set by the
@@ -283,7 +316,9 @@ tables above are computed with, but the sections above measure what each costs -
 lag on both channels, and on the heater a first-order lag plus whole samples of dead time. The sensor
 lag can be compensated: `LeadCompensated` inverts it exactly and brings a 30 s probe back to the fast
 sensor's peak, at 1.7x the heater chatter with a filtered derivative and 8.5x without. The actuator lag
-is still uncompensated. The heater cannot cool actively, and the section above prices
+is not: the same inverse applied to the command recovers the peak but not the overshoot and costs six
+times the heater chatter, because a lag on the action is not a lag on the information, and the dead time
+in front of it cannot be inverted at all. The heater cannot cool actively, and the section above prices
   what that means: a fall from 60 C to 40 C takes 158 s in still air and 84 s with twice the
   convection, and the same fan doubles the power needed to hold 47 C, from 45.8 W to 91.6 W, which is
   the whole element - at four times the convection the cell cannot hold that setpoint at all. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in

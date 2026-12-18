@@ -202,6 +202,17 @@ class ThermalTest(unittest.TestCase):
         text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
         self.assertIn(bench.lead_markdown(bench.lead_rows()), text)
 
+    def test_the_actuator_lead_recovers_the_peak_but_not_the_overshoot(self):
+        rows = bench.actuator_lead_rows()
+        lagged, lead = rows[1], rows[2]
+        self.assertLess(lead["peak_c"], lagged["peak_c"] - 1.0)
+        self.assertGreater(lead["overshoot_c"], 0.8 * lagged["overshoot_c"])
+        self.assertGreater(lead["chatter_w"], 4.0 * lagged["chatter_w"])
+
+    def test_the_readme_quotes_the_actuator_lead_table(self):
+        text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
+        self.assertIn(bench.actuator_lead_markdown(bench.actuator_lead_rows()), text)
+
     def test_all_controllers_stay_within_power_bounds(self):
         for scenario in bench.SCENARIOS:
             for name in CONTROLLERS:

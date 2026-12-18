@@ -336,8 +336,15 @@ class LeadCompensated:
 
 
 def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
-             actuator_delay_s=0.0):
-    """Same noisy sensors and disturbances for all controllers within a paired trial."""
+             actuator_delay_s=0.0, command_lead_tau_s=0.0):
+    """Same noisy sensors and disturbances for all controllers within a paired trial.
+
+    ``command_lead_tau_s`` pre-shapes the controller's own output before the actuator sees it: the
+    heater's first-order lag has the same exact inverse as the probe's, so a command of
+    ``w + tau dw/dt`` makes the element arrive where the controller wanted it a lag earlier. It is the
+    actuator half of the compensation the sensor section does, and the dead time in front of the lag
+    cannot be inverted at all - a sample of delay is information the controller does not have yet.
+    """
     rng = np.random.default_rng(seed)
     sensor = SensorLag(sensor_tau_s)
     actuator = ActuatorLag(actuator_tau_s, actuator_delay_s)
@@ -354,11 +361,18 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
     # different parameter can be run through the same simulation
     factory = CONTROLLERS[controller] if isinstance(controller, str) else controller
     control = factory()
+    prev_wanted = None
     trace = []
     for k, ts in enumerate(t):
         target = 47.0 if ts < 700 else 42.0
         readings = sensor(x) + rng.normal(0, 0.15, 2)
-        watts = actuator(control.update(readings, target))
+        wanted = control.update(readings, target)
+        if command_lead_tau_s > 0.0:
+            if prev_wanted is not None:
+                wanted = wanted + command_lead_tau_s * (wanted - prev_wanted) / DT
+            prev_wanted = wanted
+            wanted = float(np.clip(wanted, 0.0, MAX_W))
+        watts = actuator(wanted)
         trace.append([ts, target, *x, watts, extraction[k], ambient[k]])
         if k + 1 < len(t):
             x = plant.step(x, watts, ambient[k], extraction[k])

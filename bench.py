@@ -123,6 +123,40 @@ GUARD_START = '<!-- guard:start -->'
 GUARD_END = '<!-- guard:end -->'
 
 
+def actuator_lead_rows(scenario="nominal", seed=0):
+    """What pre-shaping the command buys when the heater itself lags, and what it costs.
+
+    The sensor section shows a first-order lag on the measurement can be inverted exactly. The heater's
+    lag is the same shape but on the other side of the loop, and this runs the same MPC against a 20 s
+    element with the command pre-shaped by the same inverse.
+    """
+    import numpy as np
+    import thermal
+    rows = []
+    for label, tau, lead in (
+            ("no actuator lag", 0.0, 0.0),
+            ("20 s actuator lag", 20.0, 0.0),
+            ("20 s lag, command lead 20 s", 20.0, 20.0),
+            ("20 s lag, command lead 40 s", 20.0, 40.0)):
+        trace = thermal.simulate(lambda: thermal.MPC(), scenario, seed, actuator_tau_s=tau,
+                                 command_lead_tau_s=lead)
+        m = thermal.metrics(trace)
+        watts = np.array([row[4] for row in trace], dtype=float)
+        rows.append({"case": label, "peak_c": m["plate_peak_c"],
+                     "overshoot_c": m["initial_overshoot_c"],
+                     "chatter_w": float(np.sqrt((np.diff(watts) ** 2).mean()))})
+    return rows
+
+
+def actuator_lead_markdown(rows):
+    lines = ["| case | plate peak | overshoot | heater chatter |",
+             "| --- | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %s | %.2f C | %.2f C | %.2f W |" % (
+            r["case"], r["peak_c"], r["overshoot_c"], r["chatter_w"]))
+    return "\n".join(lines)
+
+
 def lead_rows(scenario="nominal", seed=0):
     """What compensating the probe's lag buys, and what it costs in heater chatter.
 
