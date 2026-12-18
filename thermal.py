@@ -15,12 +15,17 @@ class Plant:
     coupling_w_per_k: float = 5.0
     plate_loss_w_per_k: float = 1.1
     load_loss_w_per_k: float = 0.6
+    #: what a fan does to the losses: both surfaces lose ``convection_scale`` times as fast to
+    #: ambient. 1.0 is the still-air cell every table above uses.
+    convection_scale: float = 1.0
 
     def step(self, x, watts, ambient_c, extraction_w=0.0):
         plate, load = x
         transfer = self.coupling_w_per_k * (plate - load)
-        dplate = (watts - transfer - self.plate_loss_w_per_k * (plate - ambient_c))
-        dload = (transfer - extraction_w - self.load_loss_w_per_k * (load - ambient_c))
+        dplate = (watts - transfer
+                  - self.convection_scale * self.plate_loss_w_per_k * (plate - ambient_c))
+        dload = (transfer - extraction_w
+                 - self.convection_scale * self.load_loss_w_per_k * (load - ambient_c))
         return np.array([plate + DT * dplate / self.plate_j_per_k,
                          load + DT * dload / self.load_j_per_k])
 
@@ -33,11 +38,57 @@ class Plant:
     def equilibrium(self, setpoint):
         load = setpoint - AMBIENT
         plate = load * (1.0 + self.load_loss_w_per_k / self.coupling_w_per_k)
-        power = self.plate_loss_w_per_k * plate + self.load_loss_w_per_k * load
+        power = (self.convection_scale * self.plate_loss_w_per_k * plate
+                 + self.convection_scale * self.load_loss_w_per_k * load)
         return np.array([plate, load]), power
 
 
 NOMINAL = Plant()
+
+
+def cooldown(plant, start_c=60.0, target_c=40.0, ambient_c=AMBIENT, limit_s=7200.0):
+    """How long the cell takes to fall from one temperature to another with the heater off.
+
+    The heater cannot cool: with the element off the only path out is convection, so the fall is set
+    by the plant's own losses and nothing else. This is the number the Limits' "cannot cool actively"
+    is about, and the reason a fan is worth modelling as more convection rather than as an actuator.
+    """
+    x = np.array([start_c - ambient_c, start_c - ambient_c], dtype=float)
+    t = 0.0
+    while t < limit_s:
+        x = plant.step(x, 0.0, 0.0)
+        t += DT
+        if x[1] <= target_c - ambient_c:
+            return {"reached_s": t, "target_c": target_c, "start_c": start_c}
+    return {"reached_s": None, "target_c": target_c, "start_c": start_c}
+
+
+def cooldown_rows(scales=(1.0, 2.0, 4.0), start_c=60.0, target_c=40.0):
+    """The cool-down time against how hard the air is being moved."""
+    rows = []
+    for scale in scales:
+        plant = Plant(convection_scale=scale)
+        out = cooldown(plant, start_c=start_c, target_c=target_c)
+        hold_w = float(plant.equilibrium(target_c + 7.0)[1]) if False else float(
+            plant.equilibrium(47.0)[1])
+        rows.append({"convection_scale": scale, "reached_s": out["reached_s"],
+                     "start_c": start_c, "target_c": target_c, "hold_47c_w": hold_w})
+    return rows
+
+
+def cooldown_markdown(rows):
+    lines = ["| convection | cool-down from %.0f C to %.0f C | against still air |"
+             " power to hold 47 C |" % (rows[0]["start_c"], rows[0]["target_c"]),
+             "| ---: | ---: | ---: | ---: |"]
+    base = rows[0]["reached_s"]
+    for r in rows:
+        got = r["reached_s"]
+        lines.append("| %.0fx | %s | %s | %.1f W |" % (
+            r["convection_scale"],
+            ("%.0f s" % got) if got is not None else "over two hours",
+            ("%.0f%%" % (100.0 * got / base)) if got is not None else "-",
+            r["hold_47c_w"]))
+    return "\n".join(lines)
 
 
 @dataclass(frozen=True)

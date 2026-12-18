@@ -208,6 +208,34 @@ cost of the omission, not the cost after somebody has fixed it: a controller tha
 actuator, or an MPC that carried the element's lag in its prediction, would do better and neither is
 in this repository.
 
+## The heater cannot cool, and what a fan would and would not buy
+
+With the element off the only way out is convection, so the fall from 60 C to 40 C is set by the
+plant's losses and nothing else. `Plant(convection_scale=...)` multiplies both surfaces' losses, which
+is what a fan does, and `thermal.cooldown_rows` measures the trade:
+
+```bash
+python3 -c "import thermal; print(thermal.cooldown_markdown(thermal.cooldown_rows()))"
+```
+```
+| convection | cool-down from 60 C to 40 C | against still air | power to hold 47 C |
+| ---: | ---: | ---: | ---: |
+| 1x | 158 s | 100% | 45.8 W |
+| 2x | 84 s | 53% | 91.6 W |
+| 4x | 46 s | 29% | 183.2 W |
+```
+
+The cool-down halves when the convection doubles, which is what a first-order loss does: the slow
+time constant is the total capacitance over the total loss, 340 J/K over 1.7 W/K, about 200 s, and the
+20 K fall is 0.75 of it. So a fan is not a small improvement - 2x convection turns a two-and-a-half
+minute wait into one of eighty seconds.
+
+The last column is why it is not free. The same extra convection that removes heat faster also removes
+more of it while the cell is trying to stay hot: holding 47 C costs 45.8 W in still air and 91.6 W at
+2x, which is already at the 95 W the element has, and at 4x the cell cannot hold that setpoint at all.
+So this plant has a real design tension rather than a missing actuator: cooling faster and holding
+hotter are the same knob turned opposite ways, and the element's own limit decides how far it can go.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients, and the gradient section above prices the omission:
@@ -217,7 +245,10 @@ These are simulated results for one plant model, controller tuning, and disturba
   split's conduction is swept rather than measured. Sensor lag and actuator lag are not in the model the
 tables above are computed with, but the two sections above measure what each costs - a first-order
 sensor lag on both channels, and on the heater a first-order lag plus whole samples of dead time -
-and nothing here compensates for either. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
+and nothing here compensates for either. The heater cannot cool actively, and the section above prices
+  what that means: a fall from 60 C to 40 C takes 158 s in still air and 84 s with twice the
+  convection, and the same fan doubles the power needed to hold 47 C, from 45.8 W to 91.6 W, which is
+  the whole element - at four times the convection the cell cannot hold that setpoint at all. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
   the tables is a measurement, not a guaranteed bound. `MPC(plate_guard_c=...)` adds a one-step plate
   guard, and the section above measures what it buys: with a fast sensor the peak is already under the
   guard, and with a 30 s sensor the guard does not hold the peak at all - it cuts the load overshoot by

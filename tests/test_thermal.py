@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 
 import bench
+import thermal
 from thermal import (AMBIENT, CONTROLLERS, DT, MAX_W, NOMINAL, ActuatorLag, GradientPlant,
                      SensorLag, lqr, metrics, simulate)
 
@@ -167,6 +168,20 @@ class ThermalTest(unittest.TestCase):
     def test_the_readme_guard_table_is_what_bench_prints(self):
         text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
         self.assertIn(bench.guard_table(bench.guard_rows()), text)
+
+    def test_a_fan_halves_the_cool_down_and_doubles_the_power(self):
+        rows = thermal.cooldown_rows(scales=(1.0, 2.0))
+        still, fan = rows
+        self.assertAlmostEqual(fan["reached_s"] / still["reached_s"], 0.5, delta=0.06)
+        self.assertAlmostEqual(fan["hold_47c_w"] / still["hold_47c_w"], 2.0, delta=0.02)
+
+    def test_the_heater_cannot_hold_the_setpoint_at_four_times_the_convection(self):
+        rows = thermal.cooldown_rows(scales=(4.0,))
+        self.assertGreater(rows[0]["hold_47c_w"], thermal.MAX_W)
+
+    def test_the_readme_quotes_the_cool_down_table(self):
+        text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
+        self.assertIn(thermal.cooldown_markdown(thermal.cooldown_rows()), text)
 
     def test_all_controllers_stay_within_power_bounds(self):
         for scenario in bench.SCENARIOS:
