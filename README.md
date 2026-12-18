@@ -16,7 +16,8 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-`bench.py` regenerates both figures, the README table, and `results/bench.json`. No hardware, data download, or external service is needed.
+`bench.py` regenerates both figures, the README tables (the main results, the sensor-lag table and the
+actuator-lag table), and `results/bench.json` and `results/actuator.json`. No hardware, data download, or external service is needed.
 
 ## Plant and comparison
 
@@ -91,8 +92,61 @@ for the lag: the controllers are unchanged, so this is the cost of the omission,
 somebody has fixed it. A lag compensator or a Smith predictor would be the next step, and neither is
 in this repository.
 
+## What the actuator's own delay costs
+
+The plant is told the watts the controller computed, and it takes them at once. A cartridge heater
+does not: the element has thermal mass, so it reaches the commanded power over a few seconds, and a
+drive that switches on a sample boundary adds dead time in front of that. `ActuatorLag` puts both
+back - a first-order lag discretised exactly for a command held over one sample, and whole samples of
+dead time ahead of it - and the same twelve nominal seeds are run through six settings. Zero lag and
+zero dead time is the model every other table here uses.
+
+<!-- alag:start -->
+| Heater time constant (s) | Dead time (s) | Controller | MAE (°C) | Overshoot (°C) | Plate peak (°C) | Energy (Wh) |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | 0 | PID | 2.56 ± 0.010 | 0.59 | 51.25 | 12.3 |
+| 0 | 0 | LQI | 2.52 ± 0.005 | 0.97 | 52.05 | 12.3 |
+| 0 | 0 | MPC | 2.35 ± 0.002 | 0.03 | 51.50 | 12.3 |
+| 5 | 0 | PID | 2.57 ± 0.011 | 0.61 | 51.61 | 12.3 |
+| 5 | 0 | LQI | 2.53 ± 0.005 | 1.01 | 52.32 | 12.3 |
+| 5 | 0 | MPC | 2.35 ± 0.003 | 0.04 | 51.91 | 12.3 |
+| 10 | 0 | PID | 2.58 ± 0.011 | 0.78 | 52.09 | 12.3 |
+| 10 | 0 | LQI | 2.55 ± 0.006 | 1.14 | 52.72 | 12.3 |
+| 10 | 0 | MPC | 2.37 ± 0.003 | 0.23 | 52.30 | 12.3 |
+| 20 | 0 | PID | 2.64 ± 0.012 | 1.38 | 52.88 | 12.3 |
+| 20 | 0 | LQI | 2.61 ± 0.006 | 1.59 | 53.37 | 12.4 |
+| 20 | 0 | MPC | 2.46 ± 0.004 | 0.82 | 52.89 | 12.4 |
+| 0 | 2 | PID | 2.62 ± 0.010 | 0.59 | 51.43 | 12.3 |
+| 0 | 2 | LQI | 2.58 ± 0.006 | 0.96 | 52.13 | 12.3 |
+| 0 | 2 | MPC | 2.40 ± 0.002 | 0.03 | 51.72 | 12.3 |
+| 0 | 4 | PID | 2.67 ± 0.008 | 0.59 | 51.61 | 12.3 |
+| 0 | 4 | LQI | 2.64 ± 0.009 | 0.97 | 52.26 | 12.3 |
+| 0 | 4 | MPC | 2.46 ± 0.002 | 0.04 | 51.96 | 12.3 |
+<!-- alag:end -->
+
+The reading is different from the sensor's. A lagging heater costs overshoot and plate peak, but far
+less per second than a lagging sensor does: twenty seconds of heater lag takes MPC's overshoot from
+0.03 to 0.82 °C, while thirty seconds of sensor lag took it to 2.54 °C. That is the right way round.
+A heater that delivers late is still inside a loop that can see the true temperature, so the
+controller's next move corrects for it; a sensor that reports late hides the correction from the
+controller entirely, and no gain on the measurement can recover information the loop never had.
+
+Dead time is the harsher of the two actuator imperfections at these sizes. Two samples of it, four
+seconds, moves nothing in the overshoot column - the element's own smoothing is not what limits this
+loop - but it raises the mean absolute error by about 5% and the plate peak by 0.2 to 0.5 °C,
+because the loop spends the first four seconds of every step pushing power into a heater that has not
+started delivering yet.
+Energy barely moves in any row: the plant still has to supply the same joules to hold the same
+temperature, so a lagged actuator redistributes when the heat arrives, not how much of it there is.
+
+Nothing here compensates for either. The controllers are the ones above, unchanged, so this is the
+cost of the omission, not the cost after somebody has fixed it: a controller that modelled its own
+actuator, or an MPC that carried the element's lag in its prediction, would do better and neither is
+in this repository.
+
 ## Limits
 
-These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients and actuator delays. Sensor lag is not in the model
-the tables above are computed with, but the section above measures what it costs; nothing here
-compensates for it. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in the table is a measurement, not a guaranteed bound. This is not firmware or a safety design for a physical heater.
+These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients. Sensor lag and actuator lag are not in the model the
+tables above are computed with, but the two sections above measure what each costs - a first-order
+sensor lag on both channels, and on the heater a first-order lag plus whole samples of dead time -
+and nothing here compensates for either. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in the table is a measurement, not a guaranteed bound. This is not firmware or a safety design for a physical heater.

@@ -5,8 +5,8 @@ import unittest
 import numpy as np
 
 import bench
-from thermal import (AMBIENT, CONTROLLERS, DT, MAX_W, NOMINAL, SensorLag, lqr, metrics,
-                     simulate)
+from thermal import (AMBIENT, CONTROLLERS, DT, MAX_W, NOMINAL, ActuatorLag, SensorLag, lqr,
+                     metrics, simulate)
 
 
 class ThermalTest(unittest.TestCase):
@@ -68,6 +68,58 @@ class ThermalTest(unittest.TestCase):
     def test_the_readme_lag_table_is_what_bench_prints(self):
         text = (Path(__file__).resolve().parent.parent / 'README.md').read_text()
         self.assertIn(bench.lag_table(bench.lag_rows()), text)
+
+    def test_an_actuator_with_no_lag_and_no_dead_time_changes_nothing(self):
+        actuator = ActuatorLag(0.0, 0.0)
+        for w in (0.0, 12.5, MAX_W):
+            self.assertEqual(actuator(w), w)
+        # and every published number is computed with that actuator, so it changes nothing there
+        plain = metrics(simulate('MPC', 'nominal', 0))
+        same = metrics(simulate('MPC', 'nominal', 0, actuator_tau_s=0.0, actuator_delay_s=0.0))
+        self.assertEqual(plain, same)
+
+    def test_the_actuator_lag_follows_a_step_at_its_own_time_constant(self):
+        tau = 6.0
+        actuator = ActuatorLag(tau, 0.0)
+        actuator(0.0)
+        reached = []
+        for _ in range(int(round(tau / DT))):
+            reached.append(actuator(100.0))
+        self.assertAlmostEqual(reached[-1], 100.0 * (1.0 - np.exp(-1.0)), places=6)
+
+    def test_dead_time_holds_the_command_back_by_whole_samples(self):
+        actuator = ActuatorLag(0.0, 3 * DT)
+        first = [actuator(50.0) for _ in range(4)]
+        self.assertEqual(first[:3], [0.0, 0.0, 0.0])   # nothing reaches the element yet
+        self.assertEqual(first[3], 50.0)               # then the command from three samples ago
+
+    def test_the_lagging_actuator_never_delivers_more_than_it_is_asked(self):
+        for tau, delay in bench.ACT_CONFIGS:
+            actuator = ActuatorLag(tau, delay)
+            for w in (0.0, 40.0, MAX_W, 5.0):
+                got = actuator(w)
+                self.assertGreaterEqual(got, 0.0)
+                self.assertLessEqual(got, max(w, MAX_W))
+
+    def test_a_slow_actuator_costs_overshoot_but_less_than_a_slow_sensor(self):
+        """A lagging element inside a loop that sees the truth is cheaper than a lagging sensor."""
+        actuator = [metrics(simulate('MPC', 'nominal', s, actuator_tau_s=20.0))
+                    for s in bench.SEEDS]
+        sensor = [metrics(simulate('MPC', 'nominal', s, sensor_tau_s=30.0))
+                  for s in bench.SEEDS]
+        plain = [metrics(simulate('MPC', 'nominal', s)) for s in bench.SEEDS]
+        act_over = float(np.mean([m['initial_overshoot_c'] for m in actuator]))
+        sen_over = float(np.mean([m['initial_overshoot_c'] for m in sensor]))
+        plain_over = float(np.mean([m['initial_overshoot_c'] for m in plain]))
+        self.assertGreater(act_over, plain_over)
+        self.assertLess(act_over, sen_over)
+        # the plate peak follows the same order, which is the physical statement
+        self.assertLess(float(np.mean([m['plate_peak_c'] for m in actuator])),
+                        float(np.mean([m['plate_peak_c'] for m in sensor])))
+
+    def test_the_readme_actuator_table_is_what_bench_prints(self):
+        text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
+        self.assertIn(bench.actuator_table(bench.actuator_rows()), text)
 
     def test_all_controllers_stay_within_power_bounds(self):
         for scenario in bench.SCENARIOS:

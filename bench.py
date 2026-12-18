@@ -82,6 +82,42 @@ def lag_table(rows):
     return '\n'.join([*out, LAG_END])
 
 
+ACT_CONFIGS = ((0.0, 0.0), (5.0, 0.0), (10.0, 0.0), (20.0, 0.0), (0.0, 2.0), (0.0, 4.0))
+ALAG_START = '<!-- alag:start -->'
+ALAG_END = '<!-- alag:end -->'
+
+
+def actuator_rows():
+    """The nominal scenario, all seeds, with the heater given a response time and a dead time."""
+    rows = []
+    for tau, delay in ACT_CONFIGS:
+        for name in CONTROLLERS:
+            for seed in SEEDS:
+                run = simulate(name, 'nominal', seed, actuator_tau_s=tau, actuator_delay_s=delay)
+                rows.append(dict(tau_s=tau, delay_s=delay, controller=name, seed=seed,
+                                 **metrics(run)))
+    return rows
+
+
+def actuator_table(rows):
+    out = [ALAG_START,
+           '| Heater time constant (s) | Dead time (s) | Controller | MAE (°C) | Overshoot (°C) | '
+           'Plate peak (°C) | Energy (Wh) |',
+           '| ---: | ---: | --- | ---: | ---: | ---: | ---: |']
+    for tau, delay in ACT_CONFIGS:
+        for name in CONTROLLERS:
+            subset = [r for r in rows if r['tau_s'] == tau and r['delay_s'] == delay
+                      and r['controller'] == name]
+            assert len(subset) == len(SEEDS)
+            out.append('| %g | %g | %s | %.2f ± %.3f | %.2f | %.2f | %.1f |' % (
+                tau, delay, name, mean(r['mean_abs_error_c'] for r in subset),
+                stdev(r['mean_abs_error_c'] for r in subset),
+                mean(r['initial_overshoot_c'] for r in subset),
+                mean(r['plate_peak_c'] for r in subset),
+                mean(r['heater_wh'] for r in subset)))
+    return '\n'.join([*out, ALAG_END])
+
+
 def style(ax):
     ax.grid(alpha=.2)
     ax.spines[['top', 'right']].set_visible(False)
@@ -142,9 +178,12 @@ def animate(demo):
 def main():
     rows, demo = measure()
     lag = lag_rows()
+    actuator = actuator_rows()
     (ROOT / 'results').mkdir(exist_ok=True)
     (ROOT / 'figures').mkdir(exist_ok=True)
     (ROOT / 'results/bench.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
+    (ROOT / 'results/actuator.json').write_text(
+        json.dumps(actuator, indent=2, allow_nan=False) + '\n')
     plots(demo)
     animate(demo)
     dest = ROOT / 'README.md'
@@ -154,7 +193,10 @@ def main():
     text = text[:before] + table(rows) + text[after:]
     before = text.index(LAG_START)
     after = text.index(LAG_END, before) + len(LAG_END)
-    dest.write_text(text[:before] + lag_table(lag) + text[after:])
+    text = text[:before] + lag_table(lag) + text[after:]
+    before = text.index(ALAG_START)
+    after = text.index(ALAG_END, before) + len(ALAG_END)
+    dest.write_text(text[:before] + actuator_table(actuator) + text[after:])
     print(f'Wrote {len(rows)} simulated trial records, two figures and the README tables.')
 
 

@@ -157,10 +157,43 @@ class SensorLag:
         return self.state.copy()
 
 
-def simulate(controller, scenario, seed=0, sensor_tau_s=0.0):
+class ActuatorLag:
+    """What the heater does with the watts it is asked for, which the model assumes is instant.
+
+    A cartridge heater has its own thermal mass, so the element reaches the commanded power over a
+    few seconds rather than at once, and a drive that switches on a sample boundary adds dead time on
+    top: the element sees nothing until the command has propagated. Both are here - a first-order lag
+    discretised exactly for a command held over one sample, and whole samples of dead time in front
+    of it. tau = 0 and delay = 0 is the published model, where the plant receives the command as
+    computed.
+    """
+
+    def __init__(self, tau_s=0.0, delay_s=0.0):
+        self.tau_s = float(tau_s)
+        self.alpha = 0.0 if self.tau_s <= 0 else 1.0 - np.exp(-DT / self.tau_s)
+        self.samples = max(0, int(round(float(delay_s) / DT)))
+        self.state = None
+        self.queue = []
+
+    def __call__(self, watts):
+        w = float(watts)
+        if self.samples:
+            self.queue.append(w)
+            w = self.queue.pop(0) if len(self.queue) > self.samples else 0.0
+        if self.alpha > 0.0:
+            if self.state is None:
+                self.state = w
+            self.state = self.state + self.alpha * (w - self.state)
+            w = self.state
+        return w
+
+
+def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
+             actuator_delay_s=0.0):
     """Same noisy sensors and disturbances for all controllers within a paired trial."""
     rng = np.random.default_rng(seed)
     sensor = SensorLag(sensor_tau_s)
+    actuator = ActuatorLag(actuator_tau_s, actuator_delay_s)
     t = DT * np.arange(451)
     loads = {
         'nominal': (NOMINAL, np.full(t.shape, AMBIENT), np.zeros_like(t)),
@@ -175,7 +208,7 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0):
     for k, ts in enumerate(t):
         target = 47.0 if ts < 700 else 42.0
         readings = sensor(x) + rng.normal(0, 0.15, 2)
-        watts = control.update(readings, target)
+        watts = actuator(control.update(readings, target))
         trace.append([ts, target, *x, watts, extraction[k], ambient[k]])
         if k + 1 < len(t):
             x = plant.step(x, watts, ambient[k], extraction[k])
