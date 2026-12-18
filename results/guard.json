@@ -1,0 +1,34 @@
+[
+  {
+    "sensor_tau_s": 0.0,
+    "guard_c": null,
+    "plate_peak_c": 51.48832424587972,
+    "overshoot_c": 0.03162846476155442,
+    "entry_s": 152.0,
+    "energy_wh": 12.30483038634205
+  },
+  {
+    "sensor_tau_s": 0.0,
+    "guard_c": 52.0,
+    "plate_peak_c": 51.48832424587972,
+    "overshoot_c": 0.03162846476155442,
+    "entry_s": 152.0,
+    "energy_wh": 12.30483038634205
+  },
+  {
+    "sensor_tau_s": 30.0,
+    "guard_c": null,
+    "plate_peak_c": 55.36669106018067,
+    "overshoot_c": 2.536936967596978,
+    "entry_s": 142.0,
+    "energy_wh": 12.36306780238397
+  },
+  {
+    "sensor_tau_s": 30.0,
+    "guard_c": 52.0,
+    "plate_peak_c": 55.36669106018067,
+    "overshoot_c": 1.943531440692934,
+    "entry_s": 142.0,
+    "energy_wh": 12.343125521336317
+  }
+]

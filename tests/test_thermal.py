@@ -142,6 +142,32 @@ class ThermalTest(unittest.TestCase):
         text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
         self.assertIn(bench.gradient_table(bench.gradient_rows()), text)
 
+    def test_the_plate_guard_caps_the_command_but_not_a_lagged_peak(self):
+        """A guard on a lagged measurement limits the command and leaves the true peak where it was."""
+        from thermal import MPC
+        fast = metrics(simulate(lambda: MPC(plate_guard_c=52.0), 'nominal', 0))
+        slow_none = metrics(simulate(lambda: MPC(), 'nominal', 0, sensor_tau_s=30.0))
+        slow_guard = metrics(simulate(lambda: MPC(plate_guard_c=52.0), 'nominal', 0,
+                                      sensor_tau_s=30.0))
+        # with a fast sensor the natural peak is already under the guard
+        self.assertLess(fast["plate_peak_c"], 52.0)
+        # with a slow one the guard does not hold the peak, but it does cut the overshoot
+        self.assertGreater(slow_none["plate_peak_c"], 52.0)
+        self.assertAlmostEqual(slow_guard["plate_peak_c"], slow_none["plate_peak_c"], places=2)
+        self.assertLess(slow_guard["initial_overshoot_c"], slow_none["initial_overshoot_c"])
+
+    def test_the_guard_never_asks_for_more_than_the_heater_can_give(self):
+        from thermal import MPC
+        controller = MPC(plate_guard_c=30.0)      # far below the setpoint: the guard is always active
+        for _ in range(20):
+            watts = controller.update(np.array([AMBIENT + 40.0, AMBIENT + 30.0]), 47.0)
+            self.assertGreaterEqual(watts, 0.0)
+            self.assertLessEqual(watts, MAX_W)
+
+    def test_the_readme_guard_table_is_what_bench_prints(self):
+        text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
+        self.assertIn(bench.guard_table(bench.guard_rows()), text)
+
     def test_all_controllers_stay_within_power_bounds(self):
         for scenario in bench.SCENARIOS:
             for name in CONTROLLERS:

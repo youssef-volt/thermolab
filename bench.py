@@ -118,6 +118,40 @@ def actuator_table(rows):
     return '\n'.join([*out, ALAG_END])
 
 
+GUARD_CASES = ((0.0, None), (0.0, 52.0), (30.0, None), (30.0, 52.0))
+GUARD_START = '<!-- guard:start -->'
+GUARD_END = '<!-- guard:end -->'
+
+
+def guard_rows(seeds=range(6)):
+    """MPC with and without a plate-temperature guard, at a fast sensor and at a 30 s one."""
+    from thermal import MPC
+    rows = []
+    for tau, guard in GUARD_CASES:
+        ms = []
+        for seed in seeds:
+            run = simulate(lambda: MPC(plate_guard_c=guard), 'nominal', seed, sensor_tau_s=tau)
+            ms.append(metrics(run))
+        rows.append({"sensor_tau_s": tau, "guard_c": guard,
+                     "plate_peak_c": mean(m["plate_peak_c"] for m in ms),
+                     "overshoot_c": mean(m["initial_overshoot_c"] for m in ms),
+                     "entry_s": mean(m["first_within_1c_s"] for m in ms),
+                     "energy_wh": mean(m["heater_wh"] for m in ms)})
+    return rows
+
+
+def guard_table(rows):
+    out = [GUARD_START,
+           '| sensor time constant (s) | plate guard | plate peak (°C) | overshoot (°C) |'
+           ' entry (s) | energy (Wh) |',
+           '| ---: | --- | ---: | ---: | ---: | ---: |']
+    for r in rows:
+        out.append('| %g | %s | %.2f | %.2f | %.0f | %.1f |' % (
+            r["sensor_tau_s"], "none" if r["guard_c"] is None else "%.1f C" % r["guard_c"],
+            r["plate_peak_c"], r["overshoot_c"], r["entry_s"], r["energy_wh"]))
+    return '\n'.join([*out, GUARD_END])
+
+
 GRADIENT_GS = (6.0, 12.0, 25.0)
 GRAD_START = '<!-- gradient:start -->'
 GRAD_END = '<!-- gradient:end -->'
@@ -217,9 +251,11 @@ def main():
     lag = lag_rows()
     actuator = actuator_rows()
     gradient = gradient_rows()
+    guard = guard_rows()
     (ROOT / 'results').mkdir(exist_ok=True)
     (ROOT / 'figures').mkdir(exist_ok=True)
     (ROOT / 'results/bench.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
+    (ROOT / 'results/guard.json').write_text(json.dumps(guard, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/gradient.json').write_text(
         json.dumps(gradient, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/actuator.json').write_text(
@@ -234,6 +270,9 @@ def main():
     before = text.index(LAG_START)
     after = text.index(LAG_END, before) + len(LAG_END)
     text = text[:before] + lag_table(lag) + text[after:]
+    before = text.index(GUARD_START)
+    after = text.index(GUARD_END, before) + len(GUARD_END)
+    text = text[:before] + guard_table(guard) + text[after:]
     before = text.index(GRAD_START)
     after = text.index(GRAD_END, before) + len(GRAD_END)
     text = text[:before] + gradient_table(gradient) + text[after:]

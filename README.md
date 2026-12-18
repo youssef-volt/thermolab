@@ -92,6 +92,37 @@ for the lag: the controllers are unchanged, so this is the cost of the omission,
 somebody has fixed it. A lag compensator or a Smith predictor would be the next step, and neither is
 in this repository.
 
+## A plate guard, and why it is not a bound
+
+The Limits say the MPC constrains heater power, not plate temperature, so the plate peak in these
+tables is a measurement rather than a guarantee. `MPC(plate_guard_c=...)` adds the guarantee a
+practical controller would use: the command is capped at the watts that would take the plate to the
+guard temperature in one step, computed from the plant's own energy balance. It is a one-step guard,
+not a horizon constraint, and running it says something the table above could not.
+
+<!-- guard:start -->
+| sensor time constant (s) | plate guard | plate peak (°C) | overshoot (°C) | entry (s) | energy (Wh) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | none | 51.49 | 0.03 | 152 | 12.3 |
+| 0 | 52.0 C | 51.49 | 0.03 | 152 | 12.3 |
+| 30 | none | 55.37 | 2.54 | 142 | 12.4 |
+| 30 | 52.0 C | 55.37 | 1.94 | 142 | 12.3 |
+<!-- guard:end -->
+
+With a fast sensor the guard does nothing, because the MPC's own plate peak is 51.49 C and a guard at
+52 C is above it: there was never anything to hold back. The interesting row is the slow sensor. A
+30 s thermistor lets the plate reach 55.37 C, and a guard at 52 C does not hold it there - the peak is
+unchanged at 55.37 - while it does cut the load's overshoot from 2.54 to 1.94 C, a quarter of it.
+
+The reason is the same lag the sensor section measures: the guard acts on the plate the controller can
+see, and with a 30 s probe that number is several kelvin behind the plate that exists. A guard on a
+lagged measurement is a rate limiter, not a bound. To make the peak a bound the controller would need
+either a faster sensor or a model of the lag inside the guard, which is the Smith-predictor work this
+repository does not have.
+
+So the Limits entry now says what the guard buys and what it does not: the peak is a measurement
+unless the sensor is fast, and with a slow one even a guard does not make it a bound.
+
 ## What the plate's own gradient costs
 
 Every table above comes from a plate that is one node, so its temperature is the average of the
@@ -186,4 +217,9 @@ These are simulated results for one plant model, controller tuning, and disturba
   split's conduction is swept rather than measured. Sensor lag and actuator lag are not in the model the
 tables above are computed with, but the two sections above measure what each costs - a first-order
 sensor lag on both channels, and on the heater a first-order lag plus whole samples of dead time -
-and nothing here compensates for either. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in the table is a measurement, not a guaranteed bound. This is not firmware or a safety design for a physical heater.
+and nothing here compensates for either. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
+  the tables is a measurement, not a guaranteed bound. `MPC(plate_guard_c=...)` adds a one-step plate
+  guard, and the section above measures what it buys: with a fast sensor the peak is already under the
+  guard, and with a 30 s sensor the guard does not hold the peak at all - it cuts the load overshoot by
+  a quarter and leaves the plate at 55.37 C - because it is acting on a temperature the probe is
+  several kelvin behind. A guard on a lagged measurement is a rate limiter, not a bound. This is not firmware or a safety design for a physical heater.

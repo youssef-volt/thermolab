@@ -136,8 +136,15 @@ class LQI:
 
 
 class MPC:
-    """Receding-horizon linear control with hard heater box limits and a power-slew penalty."""
-    def __init__(self, plant=NOMINAL, horizon=45):
+    """Receding-horizon linear control with hard heater box limits and a power-slew penalty.
+
+    ``plate_guard_c`` is the plate temperature the heater will not push past: the command is capped
+    at the watts that would take the plate there in one step, using the plant's own energy balance.
+    It is a one-step guard rather than a horizon constraint, which is what the section on it measures
+    - it is a bound the controller enforces, not a proof that the peak stays under it.
+    """
+    def __init__(self, plant=NOMINAL, horizon=45, plate_guard_c=None):
+        self.plate_guard_c = plate_guard_c
         self.plant = plant
         self.a, b = plant.linear()
         self.horizon = horizon
@@ -166,7 +173,19 @@ class MPC:
             z = self.u + (i - 1) / (i + 2) * (self.u - prev)
         self.last = float(self.u[0])
         self.u = np.r_[self.u[1:], self.u[-1]]
+        if self.plate_guard_c is not None:
+            self.last = min(self.last, self._guard(readings))
         return self.last
+
+    def _guard(self, readings):
+        """Watts that hold the plate at the guard temperature over one step, from its own balance."""
+        plate = readings[0] - AMBIENT
+        load = readings[1] - AMBIENT
+        b = self.plant
+        transfer = b.coupling_w_per_k * (plate - load)
+        loss = b.plate_loss_w_per_k * plate
+        room = (self.plate_guard_c - AMBIENT) - plate
+        return max(0.0, room * b.plate_j_per_k / DT + transfer + loss)
 
 
 CONTROLLERS = {'PID': PID, 'LQI': LQI, 'MPC': MPC}
@@ -241,7 +260,10 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
     }
     plant, ambient, extraction = loads[scenario]
     x = np.array([AMBIENT, AMBIENT])
-    control = CONTROLLERS[controller]()
+    # ``controller`` is a name in CONTROLLERS, or a callable that builds one, so a variant with a
+    # different parameter can be run through the same simulation
+    factory = CONTROLLERS[controller] if isinstance(controller, str) else controller
+    control = factory()
     trace = []
     for k, ts in enumerate(t):
         target = 47.0 if ts < 700 else 42.0
