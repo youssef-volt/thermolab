@@ -9,7 +9,7 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 import numpy as np
 
-from thermal import CONTROLLERS, MAX_W, metrics, simulate
+from thermal import (AMBIENT, CONTROLLERS, GradientPlant, MAX_W, NOMINAL, metrics, simulate)
 
 ROOT = Path(__file__).resolve().parent
 SCENARIOS = ('nominal', 'draft', 'cold load')
@@ -118,6 +118,43 @@ def actuator_table(rows):
     return '\n'.join([*out, ALAG_END])
 
 
+GRADIENT_GS = (6.0, 12.0, 25.0)
+GRAD_START = '<!-- gradient:start -->'
+GRAD_END = '<!-- gradient:end -->'
+
+
+def gradient_rows(setpoint_c=47.0):
+    """The same design power into a plate that has a gradient, against the lumped model's answer.
+
+    The lumped plant's design power for a setpoint is what every controller in this package is tuned
+    against, so the honest question is what that power does when the plate can hold a gradient: the
+    plate's loss is at its rim, and a rim behind a conducting path is a longer way out for the heat.
+    """
+    eq, power = NOMINAL.equilibrium(setpoint_c)
+    lumped_plate = eq[0] + AMBIENT
+    rows = []
+    for g in GRADIENT_GS:
+        core, edge, load = GradientPlant(core_to_edge_w_per_k=g).settle(power)
+        rows.append({"core_to_edge_w_per_k": g, "power_w": power,
+                     "core_c": core, "edge_c": edge, "load_c": load,
+                     "split_k": core - edge, "lumped_plate_c": lumped_plate,
+                     "lumped_load_c": eq[1] + AMBIENT,
+                     "load_error_k": load - (eq[1] + AMBIENT)})
+    return rows
+
+
+def gradient_table(rows):
+    out = [GRAD_START,
+           '| core to edge (W/K) | design power | core | edge | load | core to edge split |'
+           ' lumped model load | load error |',
+           '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for r in rows:
+        out.append('| %g | %.1f W | %.1f C | %.1f C | %.1f C | %.1f K | %.1f C | %+.1f K |' % (
+            r["core_to_edge_w_per_k"], r["power_w"], r["core_c"], r["edge_c"], r["load_c"],
+            r["split_k"], r["lumped_load_c"], r["load_error_k"]))
+    return '\n'.join([*out, GRAD_END])
+
+
 def style(ax):
     ax.grid(alpha=.2)
     ax.spines[['top', 'right']].set_visible(False)
@@ -179,9 +216,12 @@ def main():
     rows, demo = measure()
     lag = lag_rows()
     actuator = actuator_rows()
+    gradient = gradient_rows()
     (ROOT / 'results').mkdir(exist_ok=True)
     (ROOT / 'figures').mkdir(exist_ok=True)
     (ROOT / 'results/bench.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
+    (ROOT / 'results/gradient.json').write_text(
+        json.dumps(gradient, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/actuator.json').write_text(
         json.dumps(actuator, indent=2, allow_nan=False) + '\n')
     plots(demo)
@@ -194,6 +234,9 @@ def main():
     before = text.index(LAG_START)
     after = text.index(LAG_END, before) + len(LAG_END)
     text = text[:before] + lag_table(lag) + text[after:]
+    before = text.index(GRAD_START)
+    after = text.index(GRAD_END, before) + len(GRAD_END)
+    text = text[:before] + gradient_table(gradient) + text[after:]
     before = text.index(ALAG_START)
     after = text.index(ALAG_END, before) + len(ALAG_END)
     dest.write_text(text[:before] + actuator_table(actuator) + text[after:])

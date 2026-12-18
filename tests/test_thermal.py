@@ -5,8 +5,8 @@ import unittest
 import numpy as np
 
 import bench
-from thermal import (AMBIENT, CONTROLLERS, DT, MAX_W, NOMINAL, ActuatorLag, SensorLag, lqr,
-                     metrics, simulate)
+from thermal import (AMBIENT, CONTROLLERS, DT, MAX_W, NOMINAL, ActuatorLag, GradientPlant,
+                     SensorLag, lqr, metrics, simulate)
 
 
 class ThermalTest(unittest.TestCase):
@@ -120,6 +120,27 @@ class ThermalTest(unittest.TestCase):
     def test_the_readme_actuator_table_is_what_bench_prints(self):
         text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
         self.assertIn(bench.actuator_table(bench.actuator_rows()), text)
+
+    def test_a_split_plate_holds_the_gradient_the_lumped_plate_cannot(self):
+        """The core runs hotter than the edge, and a stiffer plate splits less."""
+        power = NOMINAL.equilibrium(47.0)[1]
+        stiff = GradientPlant(core_to_edge_w_per_k=25.0).settle(power)
+        soft = GradientPlant(core_to_edge_w_per_k=6.0).settle(power)
+        self.assertGreater(stiff[0], stiff[1])          # core above edge
+        self.assertGreater(soft[0] - soft[1], stiff[0] - stiff[1])   # and more of it when soft
+        self.assertGreater(stiff[2], AMBIENT)           # the load still heats
+
+    def test_the_gradient_plate_conserves_energy_at_steady_state(self):
+        """At steady state the power in leaves through the two losses: nothing accumulates."""
+        power = 45.8
+        core, edge, load = GradientPlant(core_to_edge_w_per_k=12.0).settle(power)
+        out = (NOMINAL.plate_loss_w_per_k * (edge - AMBIENT)
+               + NOMINAL.load_loss_w_per_k * (load - AMBIENT))
+        self.assertAlmostEqual(out, power, places=2)
+
+    def test_the_readme_gradient_table_is_what_bench_prints(self):
+        text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
+        self.assertIn(bench.gradient_table(bench.gradient_rows()), text)
 
     def test_all_controllers_stay_within_power_bounds(self):
         for scenario in bench.SCENARIOS:

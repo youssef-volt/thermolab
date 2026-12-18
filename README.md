@@ -92,6 +92,39 @@ for the lag: the controllers are unchanged, so this is the cost of the omission,
 somebody has fixed it. A lag compensator or a Smith predictor would be the next step, and neither is
 in this repository.
 
+## What the plate's own gradient costs
+
+Every table above comes from a plate that is one node, so its temperature is the average of the
+heater's neighbourhood and the rim. A real plate has a centre that runs hotter than its edge, and the
+split is set by how well the material conducts sideways. `GradientPlant` splits the plate into a core
+and an edge - the heater into the core, the core feeding the load and conducting to the edge, the edge
+losing to ambient, the capacitance divided between them - and this asks what the design power every
+controller here is tuned against does when the plate can hold that gradient:
+
+<!-- gradient:start -->
+| core to edge (W/K) | design power | core | edge | load | core to edge split | lumped model load | load error |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 45.8 W | 53.3 C | 48.4 C | 49.9 C | 4.8 K | 47.0 C | +2.9 K |
+| 12 | 45.8 W | 51.7 C | 49.2 C | 48.5 C | 2.5 K | 47.0 C | +1.5 K |
+| 25 | 45.8 W | 50.8 C | 49.6 C | 47.7 C | 1.2 K | 47.0 C | +0.7 K |
+<!-- gradient:end -->
+
+The lumped model's answer is 47.0 C at the load for 45.8 W. With a gradient the same power drives the
+load 0.7 to 2.9 K hotter, and the core runs 1.2 to 4.8 K above the edge depending on how well the
+plate conducts sideways. The reason is not extra heat: it is the same 45.8 W in every row. It is where
+the loss sits. The lumped model lets the whole plate lose heat at the node the heater is on, so the
+heat leaves from the hottest point; split the plate and the loss moves to the rim, which is on the far
+side of the core-to-edge conduction, so a given power needs a bigger temperature difference to escape.
+
+That makes the single-node model optimistic rather than conservative, and the direction of the error
+is the part worth knowing: a design tuned on the lumped plant runs hotter than it expects, and the
+core - the hottest point in the plate - is hotter still than the load the table above controls. The
+three rows bracket the conduction and they do not agree about how much it costs: a well-conducted
+plate (25 W/K) is worth 0.7 K at the load and a poorly conducted one (6 W/K) 2.9 K, so the size of
+the omission is set by a number nothing here measures. That is why the column is a sweep of an
+assumption rather than a fitted value, and why the effect is smaller than the sensor and actuator
+sections above: a few kelvin against their tens.
+
 ## What the actuator's own delay costs
 
 The plant is told the watts the controller computed, and it takes them at once. A cartridge heater
@@ -146,7 +179,11 @@ in this repository.
 
 ## Limits
 
-These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients. Sensor lag and actuator lag are not in the model the
+These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients, and the gradient section above prices the omission:
+  splitting the plate into a core and an edge at the same design power drives the load 0.7 to 2.9 K
+  hotter than the lumped model, because the loss moves to the rim and the rim is on the far side of
+  the core-to-edge conduction. So the single-node tables are optimistic by a few kelvin, and the
+  split's conduction is swept rather than measured. Sensor lag and actuator lag are not in the model the
 tables above are computed with, but the two sections above measure what each costs - a first-order
 sensor lag on both channels, and on the heater a first-order lag plus whole samples of dead time -
 and nothing here compensates for either. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in the table is a measurement, not a guaranteed bound. This is not firmware or a safety design for a physical heater.

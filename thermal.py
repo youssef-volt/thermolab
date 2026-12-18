@@ -40,6 +40,44 @@ class Plant:
 NOMINAL = Plant()
 
 
+@dataclass(frozen=True)
+class GradientPlant:
+    """The same plate split into a core and an edge, so a spatial gradient can exist.
+
+    The lumped plate is one node, so its temperature is the average of the heater's neighbourhood and
+    the rim. A real plate has a centre that runs hotter than its edge, and the split is set by how
+    well the material conducts sideways: here by ``core_to_edge_w_per_k``. The rest of the plant is
+    the same as ``Plant``: the core feeds the load through ``coupling_w_per_k``, the edge loses to
+    ambient through the plate's own loss, and the load loses through its own. The plate's capacitance
+    is divided between the two nodes, so the total stored heat at a given average temperature is the
+    same as the lumped model's.
+    """
+
+    core_fraction: float = 0.6
+    core_to_edge_w_per_k: float = 12.0
+    base: Plant = NOMINAL
+
+    def step(self, x, watts, ambient_c, extraction_w=0.0):
+        core, edge, load = x
+        b = self.base
+        cap_core = b.plate_j_per_k * self.core_fraction
+        cap_edge = b.plate_j_per_k * (1.0 - self.core_fraction)
+        side = self.core_to_edge_w_per_k * (core - edge)
+        transfer = b.coupling_w_per_k * (core - load)
+        dcore = watts - side - transfer
+        dedge = side - b.plate_loss_w_per_k * (edge - ambient_c)
+        dload = transfer - extraction_w - b.load_loss_w_per_k * (load - ambient_c)
+        return np.array([core + DT * dcore / cap_core, edge + DT * dedge / cap_edge,
+                         load + DT * dload / b.load_j_per_k])
+
+    def settle(self, watts, ambient_c=AMBIENT, steps=20000):
+        """Integrate to steady state at a fixed power and return (core, edge, load)."""
+        x = np.array([ambient_c, ambient_c, ambient_c])
+        for _ in range(steps):
+            x = self.step(x, watts, ambient_c)
+        return x
+
+
 def saturate(watts):
     return float(np.clip(watts, 0.0, MAX_W))
 
