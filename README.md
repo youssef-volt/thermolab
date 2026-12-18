@@ -57,11 +57,11 @@ MAE is load-temperature mean absolute error over the 900 s trial, including warm
 ## What the sensor's own lag costs
 
 The plant reads the node it is attached to. A real probe does not: a bead thermistor in a steel
-sheath takes seconds to follow the metal around it, and the Limits section below says the model
-leaves that out. `SensorLag` puts it back as a first-order lag on both channels, discretised exactly
-for a sample held over 2 s (`alpha = 1 - exp(-DT/tau)`), and `bench.py` runs the nominal scenario on
-all 12 seeds at four response times. A time constant of zero is the model every other table here is
-computed with, so nothing above moves.
+sheath takes seconds to follow the metal around it, and every table above is computed without that.
+`SensorLag` puts it back as a first-order lag on both channels, discretised exactly for a sample held
+over 2 s (`alpha = 1 - exp(-DT/tau)`), and `bench.py` runs the nominal scenario on all 12 seeds at
+four response times. A time constant of zero is the model every other table here is computed with, so
+nothing above moves.
 
 <!-- lag:start -->
 | Sensor time constant (s) | Controller | MAE (°C) | Overshoot (°C) | Plate peak (°C) | Energy (Wh) |
@@ -93,4 +93,6 @@ in this repository.
 
 ## Limits
 
-These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients, sensor lag and actuator delays. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in the table is a measurement, not a guaranteed bound. This is not firmware or a safety design for a physical heater.
+These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients and actuator delays. Sensor lag is not in the model
+the tables above are computed with, but the section above measures what it costs; nothing here
+compensates for it. The heater cannot cool actively. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in the table is a measurement, not a guaranteed bound. This is not firmware or a safety design for a physical heater.
