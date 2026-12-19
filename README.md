@@ -317,12 +317,14 @@ Open loop first, because that is the physics: a constant 45.8 W - the power that
 the switch, at four windows, after the plate has settled.
 
 ```
+<!-- proportion:start -->
 | Window (s) | Power step (W) | Mean power (W) | Plate swing (K) | Load swing (K) | Swing from the burst (K) |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | off | 0.0 | 45.80 | 0.06 | 0.07 | 0.00 |
 | 4 | 47.5 | 47.34 | 0.78 | 0.09 | 0.66 |
 | 10 | 19.0 | 37.87 | 1.75 | 0.12 | 1.97 |
 | 20 | 9.5 | 47.34 | 3.53 | 0.29 | 3.28 |
+<!-- proportion:end -->
 ```
 
 Two things scale with the window and neither is subtle. The **power step** is the element divided by
@@ -341,6 +343,7 @@ and it is the reason a real drive switches far faster than it samples.
 With the loops closed, the picture is different in the mean and the same in the ripple:
 
 ```
+<!-- proportion-control:start -->
 | Window (s) | Controller | Mean absolute error (K) | Heater energy (Wh) | Load swing at setpoint (K) |
 | ---: | --- | ---: | ---: | ---: |
 | off | LQI | 2.524 | 12.30 | 0.17 |
@@ -349,6 +352,7 @@ With the loops closed, the picture is different in the mean and the same in the 
 | 4 | MPC | 2.780 | 12.57 | 0.19 |
 | 10 | LQI | 2.499 | 12.30 | 0.41 |
 | 10 | MPC | 2.405 | 12.35 | 0.25 |
+<!-- proportion-control:end -->
 ```
 
 Mean absolute error barely moves - MPC goes from 2.347 K to 2.405 K at a 10 s window, LQI is flat

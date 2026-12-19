@@ -307,7 +307,8 @@ def proportion_rows(periods=(0.0, 4.0, 10.0, 20.0), command_w=45.8, settle_s=120
 
 
 def proportion_table(rows):
-    lines = ["| Window (s) | Power step (W) | Mean power (W) | Plate swing (K) | Load swing (K)"
+    lines = [PROP_START,
+             "| Window (s) | Power step (W) | Mean power (W) | Plate swing (K) | Load swing (K)"
              " | Swing from the burst (K) |",
              "| ---: | ---: | ---: | ---: | ---: | ---: |"]
     for r in rows:
@@ -315,7 +316,7 @@ def proportion_table(rows):
                      % ("off" if r["period_s"] == 0 else "%.0f" % r["period_s"],
                         r["quantization_w"], r["mean_w"], r["plate_ripple_k"],
                         r["load_ripple_k"], r["predicted_plate_ripple_k"]))
-    return "\n".join(lines)
+    return "\n".join([*lines, PROP_END])
 
 
 def proportion_control_rows(periods=(0.0, 4.0, 10.0), seeds=range(6), scenario="nominal"):
@@ -339,7 +340,8 @@ def proportion_control_rows(periods=(0.0, 4.0, 10.0), seeds=range(6), scenario="
 
 
 def proportion_control_table(rows):
-    lines = ["| Window (s) | Controller | Mean absolute error (K) | Heater energy (Wh)"
+    lines = [PCTRL_START,
+             "| Window (s) | Controller | Mean absolute error (K) | Heater energy (Wh)"
              " | Load swing at setpoint (K) |",
              "| ---: | --- | ---: | ---: | ---: |"]
     for r in rows:
@@ -347,7 +349,7 @@ def proportion_control_table(rows):
                      % ("off" if r["period_s"] == 0 else "%.0f" % r["period_s"],
                         r["controller"], r["mean_abs_error_c"], r["heater_wh"],
                         r["load_ripple_k"]))
-    return "\n".join(lines)
+    return "\n".join([*lines, PCTRL_END])
 
 
 def style(ax):
