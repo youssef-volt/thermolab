@@ -1,6 +1,7 @@
 import json
 import math
 from pathlib import Path
+import pathlib
 import unittest
 
 import numpy as np
@@ -328,6 +329,39 @@ class GeometryConductionTest(unittest.TestCase):
         self.assertIn('%.1f W/K' % bench.geometry_rows()[1]["core_to_edge_w_per_k"], flat)
         self.assertIn('+%.1f K at the load' % bench.geometry_rows()[1]["load_error_k"], flat)
 
+
+
+class TestRadiation(unittest.TestCase):
+    """The plate radiates, and the fan only buys the convective half."""
+
+    def test_zero_emissivity_is_the_model_every_other_table_uses(self):
+        import thermal as t
+        cold = t.Plant()
+        self.assertEqual(cold.equilibrium(47.0)[1], t.Plant(emissivity=0.0).equilibrium(47.0)[1])
+        # 45.8 W is the number the fan section quotes, and it must not move
+        self.assertAlmostEqual(cold.equilibrium(47.0)[1], 45.8, places=1)
+
+    def test_radiation_costs_power_and_shortens_the_fall(self):
+        import thermal as t
+        plain = t.Plant()
+        anodised = t.Plant(emissivity=0.9)
+        self.assertGreater(anodised.equilibrium(47.0)[1], plain.equilibrium(47.0)[1] + 20.0)
+        self.assertLess(t.cooldown(anodised, 60.0, 40.0)["reached_s"],
+                        t.cooldown(plain, 60.0, 40.0)["reached_s"])
+
+    def test_the_fan_runs_out_of_element_at_twice_the_convection_once_the_plate_radiates(self):
+        import thermal as t
+        rows = {(r["emissivity"], r["convection_scale"]): r for r in t.radiation_table()}
+        self.assertTrue(rows[(0.0, 2.0)]["fits_element"])
+        self.assertFalse(rows[(0.0, 4.0)]["fits_element"])
+        self.assertFalse(rows[(0.9, 2.0)]["fits_element"])
+
+    def test_the_readme_quotes_the_radiation_table(self):
+        import thermal as t
+        root = pathlib.Path(__file__).resolve().parent.parent
+        flat = " ".join((root / "README.md").read_text().split())
+        for line in t.radiation_markdown(t.radiation_table()).splitlines():
+            self.assertIn(" ".join(line.split()), flat)
 
 if __name__ == '__main__':
     unittest.main()

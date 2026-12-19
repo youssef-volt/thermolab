@@ -388,6 +388,47 @@ the setpoint goes from 0.04 K to 0.25 K, and LQI's from 0.17 K to 0.41 K. That i
 thermostat specification is about, and it is set by the switching window and the plate's capacity, not
 by the controller.
 
+## What the plate radiates, and the fan it makes pointless sooner
+
+Every table above loses heat to ambient by convection alone, linearly in the temperature difference.
+A real plate also radiates, and at these temperatures that is not a footnote: `eps sigma A (T^4 - Ta^4)`
+at 50 C is comparable to the convective loss the coefficients encode, because a quartic grows faster
+than a linear term. `Plant(emissivity=...)` adds it, with the radiating area taken as the loss
+coefficient over a 10 W/m^2/K convective coefficient - the surface that loses 1.1 W/K to still air is
+0.11 m^2 at that coefficient, which is an assumption and is stated where it is made. An anodised
+aluminium plate is about 0.9.
+
+```bash
+python3 -c "import thermal as t; print(t.radiation_markdown(t.radiation_table()))"
+```
+```
+| Emissivity | Convection | Hold at 47 C (W) | Inside the 95 W element | 60 to 40 C (s) |
+| ---: | ---: | ---: | :--- | ---: |
+| 0.0 | 1.0x | 45.8 | yes | 158 |
+| 0.0 | 2.0x | 91.6 | yes | 84 |
+| 0.0 | 4.0x | 183.2 | no | 46 |
+| 0.3 | 1.0x | 55.0 | yes | 138 |
+| 0.3 | 2.0x | 100.8 | no | 78 |
+| 0.3 | 4.0x | 192.4 | no | 44 |
+| 0.9 | 1.0x | 73.3 | yes | 110 |
+| 0.9 | 2.0x | 119.1 | no | 68 |
+| 0.9 | 4.0x | 210.7 | no | 40 |
+```
+
+Two numbers move. Holding 47 C takes 73.3 W on an anodised plate instead of 45.8 W, and the fall
+from 60 to 40 C takes 110 s instead of 158 s, because radiation is a path out that the fan does not
+touch. The second number is the one that changes a design: the section on the fan says the element
+covers twice the convection at 91.6 W and runs out at four times, and with radiation in it runs out at
+twice - 119.1 W against a 95 W element. So the answer to "how much fan can this cell take" moves from
+four times the convection to two, and it moves because the fan buys only the convective half of the
+loss. A cell designed at 45.8 W with no radiation term is a cell whose fan margin is imaginary.
+
+What is not measured: the emissivity of the actual plate, its real radiating area, and the view
+factors between the plate, the load and whatever is around them - this treats each node as a black
+surface seeing a room-temperature enclosure, which is the simplest thing that is not nothing. The
+radiating area is derived from the convective coefficient rather than measured, so both halves of the
+loss share one assumption about how big the plate is.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients, and the gradient section above prices the omission:
@@ -407,7 +448,11 @@ times the heater chatter, because a lag on the action is not a lag on the inform
 in front of it cannot be inverted at all. The heater cannot cool actively, and the section above prices
   what that means: a fall from 60 C to 40 C takes 158 s in still air and 84 s with twice the
   convection, and the same fan doubles the power needed to hold 47 C, from 45.8 W to 91.6 W, which is
-  the whole element - at four times the convection the cell cannot hold that setpoint at all. The element is a switch in one section only: `TimeProportioned` prices a duty-cycled heater
+  the whole element - at four times the convection the cell cannot hold that setpoint at all. Those
+  are convective-only numbers: the plant's loss to ambient is linear in the temperature difference
+  and nothing radiates. With radiation in (`Plant(emissivity=...)`, 0.9 for an anodised plate) the
+  hold at 47 C is 73.3 W and the cell runs out of element at twice the convection rather than four
+  times, because the fan scales only the convective half. The element is a switch in one section only: `TimeProportioned` prices a duty-cycled heater
   (a 10 s window resolves 38.0 or 57.0 W and nothing between, and swings the plate 1.75 K), and every
   other table hands the plant the continuous command. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
   the tables is a measurement, not a guaranteed bound. `MPC(plate_guard_c=...)` adds a one-step plate

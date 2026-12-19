@@ -10,6 +10,15 @@ MAX_W = 95.0
 AMBIENT = 22.0
 
 
+#: Stefan-Boltzmann constant, W/m^2/K^4
+SIGMA = 5.670374419e-8
+#: the convective coefficient the loss coefficients above are read as, W/m^2/K. A plate that loses
+#: 1.1 W/K to still air is 0.11 m^2 of surface at this coefficient, and that area is what the
+#: radiation term uses - an assumption, stated rather than buried.
+H_W_PER_M2K: float = 10.0
+KELVIN = 273.15
+
+
 @dataclass(frozen=True)
 class Plant:
     plate_j_per_k: float = 140.0
@@ -17,17 +26,37 @@ class Plant:
     coupling_w_per_k: float = 5.0
     plate_loss_w_per_k: float = 1.1
     load_loss_w_per_k: float = 0.6
+    #: the surfaces' emissivity for the radiation term, 0 to 1. Zero is the model every table in the
+    #: README above was computed with: the loss to ambient is pure convection, linear in the
+    #: temperature difference. An anodised aluminium plate is about 0.9.
+    emissivity: float = 0.0
     #: what a fan does to the losses: both surfaces lose ``convection_scale`` times as fast to
     #: ambient. 1.0 is the still-air cell every table above uses.
     convection_scale: float = 1.0
 
+    def radiative_w_per_k(self, node_loss_w_per_k: float) -> float:
+        """The radiation coefficient for a surface that convects ``node_loss_w_per_k``, W/K^4.
+
+        ``eps sigma A``, with the area taken as the loss coefficient over the convective
+        coefficient: the surface that loses that much to still air is that many square metres at
+        ``H_W_PER_M2K``. The term is quartic in absolute temperature, which is why it is a
+        coefficient here and a ``T^4 - Ta^4`` in the step rather than a linear loss.
+        """
+        if self.emissivity <= 0.0:
+            return 0.0
+        return self.emissivity * SIGMA * (node_loss_w_per_k / H_W_PER_M2K)
+
     def step(self, x, watts, ambient_c, extraction_w=0.0):
         plate, load = x
         transfer = self.coupling_w_per_k * (plate - load)
+        pt, at = plate + KELVIN, ambient_c + KELVIN
+        lt = load + KELVIN
         dplate = (watts - transfer
-                  - self.convection_scale * self.plate_loss_w_per_k * (plate - ambient_c))
+                  - self.convection_scale * self.plate_loss_w_per_k * (plate - ambient_c)
+                  - self.radiative_w_per_k(self.plate_loss_w_per_k) * (pt ** 4 - at ** 4))
         dload = (transfer - extraction_w
-                 - self.convection_scale * self.load_loss_w_per_k * (load - ambient_c))
+                 - self.convection_scale * self.load_loss_w_per_k * (load - ambient_c)
+                 - self.radiative_w_per_k(self.load_loss_w_per_k) * (lt ** 4 - at ** 4))
         return np.array([plate + DT * dplate / self.plate_j_per_k,
                          load + DT * dload / self.load_j_per_k])
 
@@ -38,10 +67,21 @@ class Plant:
         return a, b
 
     def equilibrium(self, setpoint):
+        """The temperatures and the heater power that hold a setpoint, radiation included.
+
+        With radiation the two losses are quartic in temperature, so the state is a root rather
+        than a ratio: the load is held at the setpoint and the plate sits above it by whatever the
+        coupling carries, which is the same relation as before, and the power is then whatever the
+        losses at those temperatures add up to.
+        """
         load = setpoint - AMBIENT
         plate = load * (1.0 + self.load_loss_w_per_k / self.coupling_w_per_k)
         power = (self.convection_scale * self.plate_loss_w_per_k * plate
-                 + self.convection_scale * self.load_loss_w_per_k * load)
+                 + self.convection_scale * self.load_loss_w_per_k * load
+                 + self.radiative_w_per_k(self.plate_loss_w_per_k)
+                 * ((plate + AMBIENT + KELVIN) ** 4 - (AMBIENT + KELVIN) ** 4)
+                 + self.radiative_w_per_k(self.load_loss_w_per_k)
+                 * ((load + AMBIENT + KELVIN) ** 4 - (AMBIENT + KELVIN) ** 4))
         return np.array([plate, load]), power
 
 
@@ -471,3 +511,38 @@ def metrics(trace):
             'plate_peak_c': float(np.max(plate)),
             'heater_wh': float(np.sum(watts[:-1]) * DT / 3600),
             'saturated_pct': float(100 * np.mean((watts[:-1] < 1e-6) | (watts[:-1] > MAX_W - 1e-6)))}
+
+
+def radiation_table(setpoint_c: float = 47.0, emissivities=(0.0, 0.3, 0.9),
+                    convection_scales=(1.0, 2.0, 4.0)) -> list[dict]:
+    """What radiation costs: the hold power and the fall time, against the convective-only model.
+
+    The plant loses to ambient by convection alone, linearly, which is what every table above is
+    computed with. A real plate also radiates, and at these temperatures that is not a small term:
+    ``eps sigma A (T^4 - Ta^4)`` at 50 C is comparable to the convective loss the coefficients encode,
+    because the quartic grows faster than the linear term. This walks the emissivity and the fan
+    together, since the fan scales only the convective half - which is the part worth knowing when a
+    design is already close to the element's limit.
+    """
+    rows = []
+    for eps in emissivities:
+        for scale in convection_scales:
+            plant = Plant(emissivity=eps, convection_scale=scale)
+            x, power = plant.equilibrium(setpoint_c)
+            fall = cooldown(plant, 60.0, 40.0)
+            rows.append({"emissivity": eps, "convection_scale": scale,
+                         "hold_power_w": float(power),
+                         "fits_element": bool(power <= MAX_W),
+                         "cooldown_s": fall["reached_s"],
+                         "plate_rise_k": float(x[0])})
+    return rows
+
+
+def radiation_markdown(rows) -> str:
+    lines = ["| Emissivity | Convection | Hold at 47 C (W) | Inside the 95 W element | 60 to 40 C (s) |",
+             "| ---: | ---: | ---: | :--- | ---: |"]
+    for r in rows:
+        lines.append("| %.1f | %.1fx | %.1f | %s | %.0f |" % (
+            r["emissivity"], r["convection_scale"], r["hold_power_w"],
+            "yes" if r["fits_element"] else "no", r["cooldown_s"]))
+    return "\n".join(lines)
