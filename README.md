@@ -16,6 +16,10 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
+The check that these are the numbers the current code produces: clone the repository, run the
+generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
+every number rather than replaying a saved file.
+
 `bench.py` regenerates both figures, the README tables (the main results, the sensor-lag table and the
 actuator-lag table), and `results/bench.json` and `results/actuator.json`. No hardware, data download, or external service is needed.
 
