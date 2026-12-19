@@ -356,6 +356,19 @@ class TestRadiation(unittest.TestCase):
         self.assertFalse(rows[(0.0, 4.0)]["fits_element"])
         self.assertFalse(rows[(0.9, 2.0)]["fits_element"])
 
+    def test_the_area_assumption_is_swept_and_the_readme_quotes_it(self):
+        import thermal as t
+        rows = t.area_table()
+        self.assertEqual([r["area_scale"] for r in rows], [0.5, 1.0, 2.0])
+        # a bigger radiating area can only cost more power to hold, and the smallest fits the element
+        self.assertLess(rows[0]["hold_power_w"], rows[1]["hold_power_w"])
+        self.assertLess(rows[1]["hold_power_w"], rows[2]["hold_power_w"])
+        self.assertTrue(rows[0]["fits_element"])
+        self.assertFalse(rows[2]["fits_element"])
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        for line in t.area_markdown(rows).splitlines():
+            self.assertIn(line, text)
+
     def test_the_readme_quotes_the_radiation_table(self):
         import thermal as t
         root = pathlib.Path(__file__).resolve().parent.parent

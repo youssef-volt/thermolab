@@ -423,11 +423,33 @@ twice - 119.1 W against a 95 W element. So the answer to "how much fan can this 
 four times the convection to two, and it moves because the fan buys only the convective half of the
 loss. A cell designed at 45.8 W with no radiation term is a cell whose fan margin is imaginary.
 
+That 73.3 W is not measured either, and it is worth knowing how much of it is the guess. The
+radiation term needs a surface area, and the package takes the plate's loss coefficient over a
+convective coefficient of 10 W/m2/K - a number somebody chose, not one anybody measured. Halving that
+coefficient doubles the area and doubles what radiates:
+
+```
+| Radiating area | Hold at 47 C (W) | Convective-only (W) | Inside the 95 W element | 60 to 40 C (s) |
+| ---: | ---: | ---: | :--- | ---: |
+| 0.5x | 59.6 | 45.8 | yes | 130 |
+| 1.0x | 73.3 | 45.8 | yes | 110 |
+| 2.0x | 100.9 | 45.8 | no | 86 |
+```
+
+So the conclusion survives the guess and the number does not: at half the assumed area the hold is
+59.6 W and the cell still fits its element, at twice it is 100.9 W and it does not. What the section
+above says about the fan - that radiation takes the fan limit from four times the convection to two -
+holds at the assumed area and at half of it, and at twice the assumed area the cell is already out of
+element before the fan is touched. The direction is robust; the wattage is a function of a coefficient
+this bench does not measure.
+
 What is not measured: the emissivity of the actual plate, its real radiating area, and the view
 factors between the plate, the load and whatever is around them - this treats each node as a black
 surface seeing a room-temperature enclosure, which is the simplest thing that is not nothing. The
 radiating area is derived from the convective coefficient rather than measured, so both halves of the
-loss share one assumption about how big the plate is.
+loss share one assumption about how big the plate is. The section above sweeps that assumption by a
+factor of two either way - `thermal.area_table` - and the hold at 47 C moves from 59.6 W to 100.9 W,
+so the direction of every radiation conclusion survives it and the wattage does not.
 
 ## Limits
 

@@ -30,6 +30,9 @@ class Plant:
     #: README above was computed with: the loss to ambient is pure convection, linear in the
     #: temperature difference. An anodised aluminium plate is about 0.9.
     emissivity: float = 0.0
+    #: what the radiating area is multiplied by. The area is not measured - it is the loss
+    #: coefficient over ``H_W_PER_M2K`` - so this is the knob that says what the guess is worth.
+    area_scale: float = 1.0
     #: what a fan does to the losses: both surfaces lose ``convection_scale`` times as fast to
     #: ambient. 1.0 is the still-air cell every table above uses.
     convection_scale: float = 1.0
@@ -44,7 +47,7 @@ class Plant:
         """
         if self.emissivity <= 0.0:
             return 0.0
-        return self.emissivity * SIGMA * (node_loss_w_per_k / H_W_PER_M2K)
+        return self.emissivity * self.area_scale * SIGMA * (node_loss_w_per_k / H_W_PER_M2K)
 
     def step(self, x, watts, ambient_c, extraction_w=0.0):
         plate, load = x
@@ -536,6 +539,43 @@ def radiation_table(setpoint_c: float = 47.0, emissivities=(0.0, 0.3, 0.9),
                          "cooldown_s": fall["reached_s"],
                          "plate_rise_k": float(x[0])})
     return rows
+
+
+#: what the radiating area is multiplied by in the table below: the area is a guess, so it is swept
+#: by the same factor of two either way that a fittings database is guessed to.
+AREA_SCALES = (0.5, 1.0, 2.0)
+
+
+def area_table(setpoint_c: float = 47.0, scales=AREA_SCALES, emissivity: float = 0.9) -> list[dict]:
+    """What the assumed radiating area is worth, in the power the element has to find.
+
+    The radiation term needs an area, and this package has no measured one: it takes the plate's
+    loss coefficient over ``H_W_PER_M2K``, which is a convective coefficient somebody chose. Halving
+    that coefficient doubles the area and doubles what radiates. The Limits said the assumption was
+    stated rather than buried; this says what it costs.
+    """
+    rows = []
+    for scale in scales:
+        plant = Plant(emissivity=emissivity, area_scale=scale)
+        x, power = plant.equilibrium(setpoint_c)
+        bare = Plant(emissivity=0.0)
+        _, power_bare = bare.equilibrium(setpoint_c)
+        fall = cooldown(plant, 60.0, 40.0)
+        rows.append({"area_scale": scale, "hold_power_w": float(power),
+                     "hold_bare_w": float(power_bare),
+                     "fits_element": bool(power <= MAX_W),
+                     "cooldown_s": fall["reached_s"]})
+    return rows
+
+
+def area_markdown(rows) -> str:
+    out = ["| Radiating area | Hold at 47 C (W) | Convective-only (W) | Inside the 95 W element | 60 to 40 C (s) |",
+           "| ---: | ---: | ---: | :--- | ---: |"]
+    for r in rows:
+        out.append("| %.1fx | %.1f | %.1f | %s | %.0f |" % (
+            r["area_scale"], r["hold_power_w"], r["hold_bare_w"],
+            "yes" if r["fits_element"] else "no", r["cooldown_s"]))
+    return "\n".join(out)
 
 
 def radiation_markdown(rows) -> str:
