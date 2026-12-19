@@ -305,6 +305,59 @@ more of it while the cell is trying to stay hot: holding 47 C costs 45.8 W in st
 So this plant has a real design tension rather than a missing actuator: cooling faster and holding
 hotter are the same knob turned opposite ways, and the element's own limit decides how far it can go.
 
+## The heater is a switch, not a valve
+
+Every table in this repository hands the element the watts the controller computed. A real heater is
+switched - a relay, an SSR, a triac - and the firmware turns a continuous command into a fraction of a
+fixed window: on for some samples, off for the rest. `TimeProportioned` is that switch, with the
+window and a minimum on-time as its knobs, and `simulate(..., proportion_period_s=...)` puts it in
+front of the plant.
+
+Open loop first, because that is the physics: a constant 45.8 W - the power that holds 47 C - through
+the switch, at four windows, after the plate has settled.
+
+```
+| Window (s) | Power step (W) | Mean power (W) | Plate swing (K) | Load swing (K) | Swing from the burst (K) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| off | 0.0 | 45.80 | 0.06 | 0.07 | 0.00 |
+| 4 | 47.5 | 47.34 | 0.78 | 0.09 | 0.66 |
+| 10 | 19.0 | 37.87 | 1.75 | 0.12 | 1.97 |
+| 20 | 9.5 | 47.34 | 3.53 | 0.29 | 3.28 |
+```
+
+Two things scale with the window and neither is subtle. The **power step** is the element divided by
+the number of samples in the window, so a 10 s window can deliver 38.0 W or 57.0 W and nothing in
+between: at this setpoint that is a resolution of about 0.4 K in the equilibrium, which is larger than
+the 0.15 K the sensors see. And the **swing** grows with the on-time, because a burst puts the full
+element into the plate for a while and the plate's own capacity turns that into a temperature rise:
+0.78 K at a 4 s window, 1.75 K at 10 s, 3.53 K at 20 s. The last column is the first-order estimate
+`(P_on - P_mean) t_on / C_plate`, and it is within a fifth of the measured swing at all three - close
+enough to be the explanation and not close enough to be a substitute for the run.
+
+The 2 s window is not in the table because at a 2 s sample it is one sample, which can only be all or
+nothing: a 48% command is delivered as 0 W. That is a property of the sample rate, not of the heater,
+and it is the reason a real drive switches far faster than it samples.
+
+With the loops closed, the picture is different in the mean and the same in the ripple:
+
+```
+| Window (s) | Controller | Mean absolute error (K) | Heater energy (Wh) | Load swing at setpoint (K) |
+| ---: | --- | ---: | ---: | ---: |
+| off | LQI | 2.524 | 12.30 | 0.17 |
+| off | MPC | 2.347 | 12.30 | 0.04 |
+| 4 | LQI | 2.638 | 12.36 | 0.13 |
+| 4 | MPC | 2.780 | 12.57 | 0.19 |
+| 10 | LQI | 2.499 | 12.30 | 0.41 |
+| 10 | MPC | 2.405 | 12.35 | 0.25 |
+```
+
+Mean absolute error barely moves - MPC goes from 2.347 K to 2.405 K at a 10 s window, LQI is flat
+within its seed spread - because an integrator absorbs a duty cycle the way it absorbs any other
+periodic disturbance. What does not go away is the swing the loop is standing on: MPC's load swing at
+the setpoint goes from 0.04 K to 0.25 K, and LQI's from 0.17 K to 0.41 K. That is the number a
+thermostat specification is about, and it is set by the switching window and the plate's capacity, not
+by the controller.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients, and the gradient section above prices the omission:
@@ -321,7 +374,9 @@ times the heater chatter, because a lag on the action is not a lag on the inform
 in front of it cannot be inverted at all. The heater cannot cool actively, and the section above prices
   what that means: a fall from 60 C to 40 C takes 158 s in still air and 84 s with twice the
   convection, and the same fan doubles the power needed to hold 47 C, from 45.8 W to 91.6 W, which is
-  the whole element - at four times the convection the cell cannot hold that setpoint at all. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
+  the whole element - at four times the convection the cell cannot hold that setpoint at all. The element is a switch in one section only: `TimeProportioned` prices a duty-cycled heater
+  (a 10 s window resolves 38.0 or 57.0 W and nothing between, and swings the plate 1.75 K), and every
+  other table hands the plant the continuous command. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
   the tables is a measurement, not a guaranteed bound. `MPC(plate_guard_c=...)` adds a one-step plate
   guard, and the section above measures what it buys: with a fast sensor the peak is already under the
   guard, and with a 30 s sensor the guard does not hold the peak at all - it cuts the load overshoot by

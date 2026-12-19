@@ -7,7 +7,7 @@ import numpy as np
 import bench
 import thermal
 from thermal import (AMBIENT, CONTROLLERS, DT, MAX_W, NOMINAL, ActuatorLag, GradientPlant,
-                     SensorLag, lqr, metrics, simulate)
+                     SensorLag, TimeProportioned, lqr, metrics, simulate)
 
 
 class ThermalTest(unittest.TestCase):
@@ -244,6 +244,46 @@ class ThermalTest(unittest.TestCase):
             fresh = metrics(simulate(name, 'cold load', 11))
             for k, v in fresh.items():
                 self.assertAlmostEqual(v, saved[k], places=8)
+
+
+class ProportionTest(unittest.TestCase):
+    """The heater is a switch: the duty cycle is right in the mean and not in the instant."""
+
+    def test_the_window_delivers_the_command_in_the_mean_and_quantises_it(self):
+        prop = TimeProportioned(10.0, MAX_W)
+        self.assertEqual(prop.samples, 5)
+        self.assertAlmostEqual(prop.quantization_w(), MAX_W / 5.0)
+        # 38% of the element on a five-sample window is two samples on, three off
+        delivered = [prop(36.0) for _ in range(5)]
+        self.assertEqual(sum(1 for w in delivered if w > 0.0), 2)
+        self.assertAlmostEqual(np.mean(delivered), 2 * MAX_W / 5.0)
+
+    def test_zero_period_returns_the_command_untouched(self):
+        prop = TimeProportioned(0.0, MAX_W)
+        for w in (0.0, 12.3, MAX_W):
+            self.assertEqual(prop(w), w)
+
+    def test_the_swing_grows_with_the_window_and_matches_the_first_order_estimate(self):
+        rows = bench.proportion_rows()
+        swing = [r for r in rows if r["period_s"] > 0]
+        self.assertTrue(all(a["plate_ripple_k"] < b["plate_ripple_k"]
+                            for a, b in zip(swing, swing[1:])))
+        for r in swing:
+            self.assertLess(abs(r["plate_ripple_k"] - r["predicted_plate_ripple_k"]),
+                            0.25 * r["predicted_plate_ripple_k"], r)
+
+    def test_the_loop_absorbs_the_mean_and_keeps_the_ripple(self):
+        rows = {(r["period_s"], r["controller"]): r for r in bench.proportion_control_rows()}
+        for name in ("LQI", "MPC"):
+            self.assertAlmostEqual(rows[(10.0, name)]["mean_abs_error_c"],
+                                   rows[(0.0, name)]["mean_abs_error_c"], delta=0.15)
+            self.assertGreater(rows[(10.0, name)]["load_ripple_k"],
+                               2.0 * rows[(0.0, name)]["load_ripple_k"])
+
+    def test_the_readme_quotes_both_proportion_tables(self):
+        text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
+        self.assertIn(bench.proportion_table(bench.proportion_rows()), text)
+        self.assertIn(bench.proportion_control_table(bench.proportion_control_rows()), text)
 
 
 if __name__ == '__main__':

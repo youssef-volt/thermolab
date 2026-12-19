@@ -9,12 +9,17 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 import numpy as np
 
-from thermal import (AMBIENT, CONTROLLERS, GradientPlant, MAX_W, NOMINAL, metrics, simulate)
+from thermal import (AMBIENT, CONTROLLERS, DT, GradientPlant, MAX_W, NOMINAL, Plant,
+                     TimeProportioned, metrics, simulate)
 
 ROOT = Path(__file__).resolve().parent
 SCENARIOS = ('nominal', 'draft', 'cold load')
 SEEDS = range(12)
 COLORS = {'PID': '#087a8b', 'LQI': '#bd4c15', 'MPC': '#6943af'}
+PROP_START = '<!-- proportion:start -->'
+PROP_END = '<!-- proportion:end -->'
+PCTRL_START = '<!-- proportion-control:start -->'
+PCTRL_END = '<!-- proportion-control:end -->'
 START = '<!-- results:start -->'
 END = '<!-- results:end -->'
 
@@ -262,6 +267,89 @@ def gradient_table(rows):
     return '\n'.join([*out, GRAD_END])
 
 
+def proportion_rows(periods=(0.0, 4.0, 10.0, 20.0), command_w=45.8, settle_s=1200.0,
+                    window_s=600.0):
+    """What a duty-cycled heater does, open loop first: a constant command, a switch, and the ripple.
+
+    Open loop is the physics: the same mean power delivered in bursts, and the plate's own capacity
+    turning each burst into a temperature swing. The closed-loop rows after it are the consequence -
+    whether a controller that sees the swing twice a window does better or worse than one that does
+    not.
+    """
+    rows = []
+    for period in periods:
+        prop = TimeProportioned(period, MAX_W)
+        plant = Plant()
+        x = np.array([AMBIENT, AMBIENT])
+        t = 0.0
+        plate, load, watts = [], [], []
+        while t < settle_s + window_s:
+            w = prop(command_w)
+            x = plant.step(x, w, AMBIENT)
+            t += DT
+            if t >= settle_s:
+                plate.append(x[0])
+                load.append(x[1])
+                watts.append(w)
+        mean_w = float(np.mean(watts))
+        # the swing a burst should produce: (on power - mean) times the on time over the capacity
+        frac = command_w / MAX_W
+        on_s = frac * period
+        predicted = (MAX_W - mean_w) * on_s / plant.plate_j_per_k if period > 0 else 0.0
+        rows.append({"period_s": period, "samples": prop.samples,
+                     "quantization_w": prop.quantization_w(), "mean_w": mean_w,
+                     "mean_error_w": mean_w - command_w,
+                     "plate_ripple_k": float(np.max(plate) - np.min(plate)),
+                     "load_ripple_k": float(np.max(load) - np.min(load)),
+                     "predicted_plate_ripple_k": predicted,
+                     "delivered_w": command_w})
+    return rows
+
+
+def proportion_table(rows):
+    lines = ["| Window (s) | Power step (W) | Mean power (W) | Plate swing (K) | Load swing (K)"
+             " | Swing from the burst (K) |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %s | %.1f | %.2f | %.2f | %.2f | %.2f |"
+                     % ("off" if r["period_s"] == 0 else "%.0f" % r["period_s"],
+                        r["quantization_w"], r["mean_w"], r["plate_ripple_k"],
+                        r["load_ripple_k"], r["predicted_plate_ripple_k"]))
+    return "\n".join(lines)
+
+
+def proportion_control_rows(periods=(0.0, 4.0, 10.0), seeds=range(6), scenario="nominal"):
+    """The same switch with the loops closed: what a controller can and cannot do about a burst."""
+    rows = []
+    for period in periods:
+        for name in ("LQI", "MPC"):
+            maes, whs, ripples = [], [], []
+            for seed in seeds:
+                run = simulate(name, scenario, seed, proportion_period_s=period)
+                t, load, watts = run[:, 0], run[:, 3], run[:, 4]
+                m = metrics(run)
+                maes.append(m["mean_abs_error_c"])
+                whs.append(m["heater_wh"])
+                steady = (t >= 350) & (t <= 430)
+                ripples.append(float(np.max(load[steady]) - np.min(load[steady])))
+            rows.append({"period_s": period, "controller": name,
+                         "mean_abs_error_c": mean(maes), "heater_wh": mean(whs),
+                         "load_ripple_k": mean(ripples)})
+    return rows
+
+
+def proportion_control_table(rows):
+    lines = ["| Window (s) | Controller | Mean absolute error (K) | Heater energy (Wh)"
+             " | Load swing at setpoint (K) |",
+             "| ---: | --- | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %s | %s | %.3f | %.2f | %.2f |"
+                     % ("off" if r["period_s"] == 0 else "%.0f" % r["period_s"],
+                        r["controller"], r["mean_abs_error_c"], r["heater_wh"],
+                        r["load_ripple_k"]))
+    return "\n".join(lines)
+
+
 def style(ax):
     ax.grid(alpha=.2)
     ax.spines[['top', 'right']].set_visible(False)
@@ -333,6 +421,10 @@ def main():
         json.dumps(gradient, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/actuator.json').write_text(
         json.dumps(actuator, indent=2, allow_nan=False) + '\n')
+    prop = proportion_rows()
+    prop_ctrl = proportion_control_rows()
+    (ROOT / 'results/proportion.json').write_text(
+        json.dumps({'open_loop': prop, 'closed_loop': prop_ctrl}, indent=2, allow_nan=False) + '\n')
     plots(demo)
     animate(demo)
     dest = ROOT / 'README.md'
@@ -351,7 +443,13 @@ def main():
     text = text[:before] + gradient_table(gradient) + text[after:]
     before = text.index(ALAG_START)
     after = text.index(ALAG_END, before) + len(ALAG_END)
-    dest.write_text(text[:before] + actuator_table(actuator) + text[after:])
+    text = text[:before] + actuator_table(actuator) + text[after:]
+    before = text.index(PROP_START)
+    after = text.index(PROP_END, before) + len(PROP_END)
+    text = text[:before] + proportion_table(prop) + text[after:]
+    before = text.index(PCTRL_START)
+    after = text.index(PCTRL_END, before) + len(PCTRL_END)
+    dest.write_text(text[:before] + proportion_control_table(prop_ctrl) + text[after:])
     print(f'Wrote {len(rows)} simulated trial records, two figures and the README tables.')
 
 

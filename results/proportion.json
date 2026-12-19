@@ -1,0 +1,92 @@
+{
+  "open_loop": [
+    {
+      "period_s": 0.0,
+      "samples": 1,
+      "quantization_w": 0.0,
+      "mean_w": 45.80000000000001,
+      "mean_error_w": 1.4210854715202004e-14,
+      "plate_ripple_k": 0.06359778711600228,
+      "load_ripple_k": 0.06885062743754133,
+      "predicted_plate_ripple_k": 0.0,
+      "delivered_w": 45.8
+    },
+    {
+      "period_s": 4.0,
+      "samples": 2,
+      "quantization_w": 47.5,
+      "mean_w": 47.3421926910299,
+      "mean_error_w": 1.5421926910299035,
+      "plate_ripple_k": 0.7757642862979779,
+      "load_ripple_k": 0.08858415570424683,
+      "predicted_plate_ripple_k": 0.6564594209776934,
+      "delivered_w": 45.8
+    },
+    {
+      "period_s": 10.0,
+      "samples": 5,
+      "quantization_w": 19.0,
+      "mean_w": 37.87375415282392,
+      "mean_error_w": -7.926245847176077,
+      "plate_ripple_k": 1.747077017673348,
+      "load_ripple_k": 0.1156949648544554,
+      "predicted_plate_ripple_k": 1.967204556241101,
+      "delivered_w": 45.8
+    },
+    {
+      "period_s": 20.0,
+      "samples": 10,
+      "quantization_w": 9.5,
+      "mean_w": 47.3421926910299,
+      "mean_error_w": 1.5421926910299035,
+      "plate_ripple_k": 3.5261035632545443,
+      "load_ripple_k": 0.29266547826355804,
+      "predicted_plate_ripple_k": 3.282297104888467,
+      "delivered_w": 45.8
+    }
+  ],
+  "closed_loop": [
+    {
+      "period_s": 0.0,
+      "controller": "LQI",
+      "mean_abs_error_c": 2.5239641948310285,
+      "heater_wh": 12.299747237993536,
+      "load_ripple_k": 0.17418453911202647
+    },
+    {
+      "period_s": 0.0,
+      "controller": "MPC",
+      "mean_abs_error_c": 2.3469890767945594,
+      "heater_wh": 12.30483038634205,
+      "load_ripple_k": 0.03849650943809143
+    },
+    {
+      "period_s": 4.0,
+      "controller": "LQI",
+      "mean_abs_error_c": 2.6382914895345904,
+      "heater_wh": 12.358796296296296,
+      "load_ripple_k": 0.13442520488930873
+    },
+    {
+      "period_s": 4.0,
+      "controller": "MPC",
+      "mean_abs_error_c": 2.780307530116881,
+      "heater_wh": 12.569907407407408,
+      "load_ripple_k": 0.19449321502873573
+    },
+    {
+      "period_s": 10.0,
+      "controller": "LQI",
+      "mean_abs_error_c": 2.498987170446733,
+      "heater_wh": 12.297222222222222,
+      "load_ripple_k": 0.40625841116757516
+    },
+    {
+      "period_s": 10.0,
+      "controller": "MPC",
+      "mean_abs_error_c": 2.4052494903628823,
+      "heater_wh": 12.35,
+      "load_ripple_k": 0.24913670981487357
+    }
+  ]
+}

@@ -298,6 +298,50 @@ class ActuatorLag:
         return w
 
 
+class TimeProportioned:
+    """The heater is a switch, not a valve: what a duty cycle does to a continuous command.
+
+    Every table in this repository gives the element the watts the controller computed. A real heater
+    is switched - a relay, an SSR, or a triac - and the firmware turns a continuous command into a
+    fraction of a fixed window: on for ``on`` samples out of ``samples``, repeated. The average power
+    is then right to one sample of the window and the instantaneous power is either zero or the full
+    element, so the temperature ripples around the setpoint at the window frequency.
+
+    Two knobs, both of which a real drive has: ``period_s`` is the window, and ``min_on_s`` is the
+    shortest on-time the switch allows (a mechanical relay needs tens of milliseconds just to close).
+    A minimum on-time means a small command is delivered as a burst and then nothing, which is why a
+    controller near the bottom of its range sees more ripple than one at half power.
+
+    ``period_s = 0`` returns the command untouched, which is the model every other section uses.
+    """
+
+    def __init__(self, period_s=0.0, max_w=MAX_W, min_on_s=0.0):
+        self.period_s = float(period_s)
+        self.samples = max(1, int(round(self.period_s / DT))) if self.period_s > 0 else 1
+        self.max_w = float(max_w)
+        self.min_on_s = float(min_on_s)
+        self._count = 0
+        self._on = 0
+
+    def __call__(self, watts):
+        if self.period_s <= 0.0:
+            return float(watts)
+        if self._count % self.samples == 0:
+            frac = min(max(float(watts) / self.max_w, 0.0), 1.0)
+            on = int(round(frac * self.samples))
+            if on and self.min_on_s > 0.0:
+                on = max(on, int(math.ceil(self.min_on_s / DT)))
+                on = min(on, self.samples)
+            self._on = on
+        on = self._count % self.samples < self._on
+        self._count += 1
+        return self.max_w if on else 0.0
+
+    def quantization_w(self) -> float:
+        """The power step the window can express, W: one sample of the element."""
+        return self.max_w / self.samples if self.period_s > 0 else 0.0
+
+
 class LeadCompensated:
     """A controller fed an estimate of the temperature the probe has not reached yet.
 
@@ -336,8 +380,12 @@ class LeadCompensated:
 
 
 def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
-             actuator_delay_s=0.0, command_lead_tau_s=0.0):
+             actuator_delay_s=0.0, command_lead_tau_s=0.0, proportion_period_s=0.0,
+             min_on_s=0.0):
     """Same noisy sensors and disturbances for all controllers within a paired trial.
+
+    ``proportion_period_s`` switches the element on a duty cycle of that window instead of handing it
+    the continuous command, which is what a relay or an SSR does; zero leaves the command alone.
 
     ``command_lead_tau_s`` pre-shapes the controller's own output before the actuator sees it: the
     heater's first-order lag has the same exact inverse as the probe's, so a command of
@@ -348,6 +396,7 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
     rng = np.random.default_rng(seed)
     sensor = SensorLag(sensor_tau_s)
     actuator = ActuatorLag(actuator_tau_s, actuator_delay_s)
+    proportion = TimeProportioned(proportion_period_s, MAX_W, min_on_s)
     t = DT * np.arange(451)
     loads = {
         'nominal': (NOMINAL, np.full(t.shape, AMBIENT), np.zeros_like(t)),
@@ -372,7 +421,7 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
                 wanted = wanted + command_lead_tau_s * (wanted - prev_wanted) / DT
             prev_wanted = wanted
             wanted = float(np.clip(wanted, 0.0, MAX_W))
-        watts = actuator(wanted)
+        watts = proportion(actuator(wanted))
         trace.append([ts, target, *x, watts, extraction[k], ambient[k]])
         if k + 1 < len(t):
             x = plant.step(x, watts, ambient[k], extraction[k])
