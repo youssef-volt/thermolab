@@ -10,7 +10,7 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 import numpy as np
 
 import thermal
-from thermal import (AMBIENT, CONTROLLERS, DT, GradientPlant, MAX_W, NOMINAL, Plant,
+from thermal import (AMBIENT, CONTROLLERS, DT, GradientPlant, MAX_W, NOMINAL, PIDPlate, Plant,
                      TimeProportioned, metrics, simulate)
 
 ROOT = Path(__file__).resolve().parent
@@ -455,6 +455,51 @@ def animate(demo):
     plt.close(fig)
 
 
+PLATE_START = '<!-- plate-channel:start -->'
+PLATE_END = '<!-- plate-channel:end -->'
+#: plate-channel gains the comparison runs PID at, on top of its load-channel law
+PLATE_GAINS = (0.0, 1.0, 2.0, 4.0, 8.0)
+
+
+def plate_channel_rows():
+    """What the second sensor is worth, by giving PID the channel the two-state controllers get.
+
+    The Limits say the two-state controllers use both simulated sensor channels while PID uses the
+    load channel, so part of the gap between them may be information rather than law. PIDPlate adds a
+    proportional term on the plate's own error; ``k_plate = 0`` is PID exactly.
+    """
+    variants = [('PID', lambda: CONTROLLERS['PID']())]
+    for k in PLATE_GAINS:
+        if k == 0.0:
+            continue
+        variants.append(('PID + plate, k = %.0f' % k, (lambda k=k: PIDPlate(k_plate=k))))
+    variants.append(('LQI', lambda: CONTROLLERS['LQI']()))
+    variants.append(('MPC', lambda: CONTROLLERS['MPC']()))
+    rows = []
+    for label, factory in variants:
+        mae, overs, plate_peak, wh = [], [], [], []
+        for scenario in SCENARIOS:
+            for seed in SEEDS:
+                m = metrics(simulate(factory, scenario, seed))
+                mae.append(m['mean_abs_error_c'])
+                overs.append(m['initial_overshoot_c'])
+                plate_peak.append(m['plate_peak_c'])
+                wh.append(m['heater_wh'])
+        rows.append({'controller': label, 'mae_c': mean(mae), 'overshoot_c': mean(overs),
+                     'plate_peak_c': max(plate_peak), 'energy_wh': mean(wh)})
+    return rows
+
+
+def plate_channel_table(rows):
+    out = [PLATE_START,
+           '| Controller | MAE (°C) | Overshoot (°C) | Worst plate peak (°C) | Energy (Wh) |',
+           '| --- | ---: | ---: | ---: | ---: |']
+    for r in rows:
+        out.append('| %s | %.2f | %.2f | %.1f | %.1f |' % (
+            r['controller'], r['mae_c'], r['overshoot_c'], r['plate_peak_c'], r['energy_wh']))
+    return '\n'.join([*out, PLATE_END])
+
+
 def main():
     rows, demo = measure()
     lag = lag_rows()
@@ -472,6 +517,9 @@ def main():
         json.dumps(geometry, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/actuator.json').write_text(
         json.dumps(actuator, indent=2, allow_nan=False) + '\n')
+    plate = plate_channel_rows()
+    (ROOT / 'results/plate_channel.json').write_text(
+        json.dumps(plate, indent=2, allow_nan=False) + '\n')
     prop = proportion_rows()
     prop_ctrl = proportion_control_rows()
     (ROOT / 'results/proportion.json').write_text(
@@ -495,6 +543,9 @@ def main():
     before = text.index(GEOM_START)
     after = text.index(GEOM_END, before) + len(GEOM_END)
     text = text[:before] + geometry_table(geometry) + text[after:]
+    before = text.index(PLATE_START)
+    after = text.index(PLATE_END, before) + len(PLATE_END)
+    text = text[:before] + plate_channel_table(plate) + text[after:]
     before = text.index(ALAG_START)
     after = text.index(ALAG_END, before) + len(ALAG_END)
     text = text[:before] + actuator_table(actuator) + text[after:]

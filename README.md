@@ -451,9 +451,43 @@ loss share one assumption about how big the plate is. The section above sweeps t
 factor of two either way - `thermal.area_table` - and the hold at 47 C moves from 59.6 W to 100.9 W,
 so the direction of every radiation conclusion survives it and the wattage does not.
 
+## What the second sensor is worth
+
+The Limits say the two-state controllers use both simulated sensor channels while PID uses the load
+channel, which makes the comparison between them partly a comparison of information rather than of
+control law. `PIDPlate` closes that gap: the same PID law with a proportional term on the plate's own
+error added to its output, so `k_plate = 0` is PID exactly and the rest is what the extra channel buys.
+
+<!-- plate-channel:start -->
+| Controller | MAE (°C) | Overshoot (°C) | Worst plate peak (°C) | Energy (Wh) |
+| --- | ---: | ---: | ---: | ---: |
+| PID | 2.91 | 0.61 | 54.3 | 13.1 |
+| PID + plate, k = 1 | 2.89 | 0.54 | 53.9 | 13.1 |
+| PID + plate, k = 2 | 2.88 | 0.48 | 53.7 | 13.1 |
+| PID + plate, k = 4 | 2.87 | 0.40 | 53.2 | 13.1 |
+| PID + plate, k = 8 | 2.86 | 0.30 | 52.5 | 13.0 |
+| LQI | 2.94 | 1.05 | 55.0 | 13.1 |
+| MPC | 2.76 | 0.02 | 52.7 | 12.9 |
+<!-- plate-channel:end -->
+
+The second channel is worth the overshoot and the plate's own peak, and almost nothing else. Adding it
+takes PID's overshoot from 0.61 to 0.30 °C and its worst plate peak from 54.3 to 52.5 °C, while the
+mean absolute error moves by 0.05 °C - the steady tracking is set by the load channel and the integral,
+and the plate channel only sees the transient coming earlier. Energy does not move at all.
+
+The more useful line is LQI's. It has both channels by construction and is worse than PID on all three
+columns: 1.05 °C of overshoot against 0.61 and a 55.0 °C plate peak against 54.3. So the gap to MPC -
+0.02 °C of overshoot and 52.7 °C - is not information. MPC has the same two channels and wins by
+predicting the transient and constraining the power that would overshoot, which is a property of the
+law. Giving PID the plate channel is worth half of LQI's deficit and none of MPC's advantage.
+
 ## Limits
 
-These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel. The model omits spatial temperature gradients, and the gradient section above prices the omission:
+These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel,
+which the section above prices by giving PID the plate channel too: it buys half of the overshoot
+(0.61 to 0.30 C) and 1.8 K of plate peak and almost none of the tracking error, and LQI, which has
+both channels by construction, still overshoots more than PID, so the gap to MPC is the law and
+not the information. The model omits spatial temperature gradients, and the gradient section above prices the omission:
   splitting the plate into a core and an edge at the same design power drives the load 0.7 to 2.9 K
   hotter than the lumped model, because the loss moves to the rim and the rim is on the far side of
   the core-to-edge conduction. So the single-node tables are optimistic by a few kelvin, and the

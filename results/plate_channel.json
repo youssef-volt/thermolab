@@ -1,0 +1,51 @@
+[
+  {
+    "controller": "PID",
+    "mae_c": 2.906175624648913,
+    "overshoot_c": 0.6096136899358751,
+    "plate_peak_c": 54.26404522991587,
+    "energy_wh": 13.075928630983439
+  },
+  {
+    "controller": "PID + plate, k = 1",
+    "mae_c": 2.889310002387452,
+    "overshoot_c": 0.536236287316329,
+    "plate_peak_c": 53.9479773082505,
+    "energy_wh": 13.07345884898537
+  },
+  {
+    "controller": "PID + plate, k = 2",
+    "mae_c": 2.878067017831585,
+    "overshoot_c": 0.4814771214288825,
+    "plate_peak_c": 53.67467071562222,
+    "energy_wh": 13.070088176424184
+  },
+  {
+    "controller": "PID + plate, k = 4",
+    "mae_c": 2.866201427293967,
+    "overshoot_c": 0.3997757049561083,
+    "plate_peak_c": 53.22488997646141,
+    "energy_wh": 13.064332891761575
+  },
+  {
+    "controller": "PID + plate, k = 8",
+    "mae_c": 2.8554381696102844,
+    "overshoot_c": 0.30028161895319627,
+    "plate_peak_c": 52.47972229305909,
+    "energy_wh": 13.048566947041422
+  },
+  {
+    "controller": "LQI",
+    "mae_c": 2.9372706805871913,
+    "overshoot_c": 1.0493035142106206,
+    "plate_peak_c": 54.965785826732805,
+    "energy_wh": 13.079241513552747
+  },
+  {
+    "controller": "MPC",
+    "mae_c": 2.7611434163070885,
+    "overshoot_c": 0.01994542365644847,
+    "plate_peak_c": 52.728903865975575,
+    "energy_wh": 12.938422241251642
+  }
+]

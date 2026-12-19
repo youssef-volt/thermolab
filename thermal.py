@@ -316,6 +316,25 @@ class MPC:
         return max(0.0, room * b.plate_j_per_k / DT + transfer + loss)
 
 
+class PIDPlate(PID):
+    """PID plus the plate channel the two-state controllers get.
+
+    The Limits say the two-state controllers use both simulated sensor channels while PID uses the
+    load channel, which makes the comparison between them partly a comparison of information. This is
+    the same PID law with a proportional term on the plate's own error added to its output, so what the
+    second sensor is worth can be read off rather than assumed. ``k_plate = 0`` is exactly PID.
+    """
+
+    def __init__(self, plant=NOMINAL, k_plate=4.0):
+        super().__init__(plant)
+        self.k_plate = float(k_plate)
+
+    def update(self, readings, target):
+        target_state, _ = self.plant.equilibrium(target)
+        plate_err = readings[0] - AMBIENT - target_state[0]
+        return saturate(super().update(readings, target) - self.k_plate * plate_err)
+
+
 CONTROLLERS = {'PID': PID, 'LQI': LQI, 'MPC': MPC}
 
 

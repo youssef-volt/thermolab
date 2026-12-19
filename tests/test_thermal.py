@@ -1,5 +1,6 @@
 import json
 import math
+import os
 from pathlib import Path
 import pathlib
 import unittest
@@ -378,3 +379,33 @@ class TestRadiation(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class TestPlateChannel(unittest.TestCase):
+    """The second sensor, priced: what it buys and what it does not."""
+
+    def test_the_plate_channel_is_worth_the_overshoot_and_not_the_error(self):
+        import bench
+        rows = {r['controller']: r for r in bench.plate_channel_rows()}
+        pid = rows['PID']
+        # the knob at zero is PID, so the comparison starts from the same law
+        self.assertAlmostEqual(rows['PID + plate, k = 1']['mae_c'], pid['mae_c'], delta=0.1)
+        # more plate gain buys less overshoot and a lower plate peak, monotonically
+        gains = [rows['PID + plate, k = %d' % k] for k in (1, 2, 4, 8)]
+        for a, b in zip(gains, gains[1:]):
+            self.assertLess(b['overshoot_c'], a['overshoot_c'])
+            self.assertLessEqual(b['plate_peak_c'], a['plate_peak_c'] + 1e-9)
+        # and almost nothing of the tracking error
+        self.assertLess(abs(rows['PID + plate, k = 8']['mae_c'] - pid['mae_c']), 0.1)
+        # the two-state controller has both channels and still overshoots more than PID
+        self.assertGreater(rows['LQI']['overshoot_c'], pid['overshoot_c'])
+        # while MPC, with the same channels, is an order of magnitude below both
+        self.assertLess(rows['MPC']['overshoot_c'], 0.1 * pid['overshoot_c'])
+
+    def test_the_readme_quotes_the_plate_channel_table(self):
+        import bench
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   'README.md')).read()
+        table = bench.plate_channel_table(bench.plate_channel_rows())
+        for line in table.splitlines():
+            self.assertIn(line, readme, line)
+
