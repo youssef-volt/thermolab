@@ -131,6 +131,38 @@ class GradientPlant:
         return x
 
 
+#: the plate every table in this repository assumes: aluminium, 3 mm, 140 J/K of it
+ALUMINIUM_K_W_PER_MK: float = 200.0
+ALUMINIUM_DENSITY_KG_M3: float = 2700.0
+ALUMINIUM_HEAT_J_PER_KG_K: float = 900.0
+STEEL_K_W_PER_MK: float = 50.0
+STEEL_DENSITY_KG_M3: float = 7850.0
+STEEL_HEAT_J_PER_KG_K: float = 490.0
+
+
+def plate_conduction_w_per_k(k_w_per_mk: float = ALUMINIUM_K_W_PER_MK, thickness_m: float = 0.003,
+                             core_fraction: float = 0.6) -> float:
+    """Sideways conduction from the plate's core to its rim, W/K, from the geometry.
+
+    The plate is a disc of radius ``r_o`` and thickness ``t``, the heater covers a core of radius
+    ``r_c``, and heat leaving the core for the rim crosses a cylindrical shell:
+    ``G = 2 pi k t / ln(r_o / r_c)``. With the split set as a fraction of the plate's *area* - which
+    is what ``core_fraction`` is, since the capacitance of a uniform plate is proportional to its
+    area - ``r_o / r_c = 1 / sqrt(core_fraction)``, and the radius cancels:
+
+        G = 2 pi k t / ln(1 / sqrt(core_fraction)) = 24.6 k t  at 0.6
+
+    So the conductance the gradient section used to sweep is not a free number: it is the plate's
+    conductivity times its thickness, and nothing else, as long as the plate is uniform and the split
+    is by area. A 3 mm aluminium plate is 14.8 W/K; the same plate in steel is 3.7.
+    """
+    if k_w_per_mk <= 0.0 or thickness_m <= 0.0:
+        raise ValueError("a plate needs a positive conductivity and thickness")
+    if not 0.0 < core_fraction < 1.0:
+        raise ValueError("the core has to be a fraction of the plate")
+    return 2.0 * math.pi * k_w_per_mk * thickness_m / math.log(1.0 / math.sqrt(core_fraction))
+
+
 def saturate(watts):
     return float(np.clip(watts, 0.0, MAX_W))
 

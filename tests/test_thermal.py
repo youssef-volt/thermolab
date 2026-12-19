@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 import unittest
 
@@ -284,6 +285,48 @@ class ProportionTest(unittest.TestCase):
         text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
         self.assertIn(bench.proportion_table(bench.proportion_rows()), text)
         self.assertIn(bench.proportion_control_table(bench.proportion_control_rows()), text)
+
+
+class GeometryConductionTest(unittest.TestCase):
+    """The core-to-edge conductance is a plate property, not a knob: 24.6 k t at a 0.6 area split."""
+
+    def test_the_shell_conduction_is_the_closed_form(self):
+        g = thermal.plate_conduction_w_per_k(200.0, 0.003)
+        closed = 2.0 * math.pi * 200.0 * 0.003 / math.log(1.0 / math.sqrt(0.6))
+        self.assertAlmostEqual(g, closed, places=12)
+        # the radius cancels when the split is a fraction of the area, so this is 24.6 k t
+        self.assertLess(abs(g - 24.6 * 200.0 * 0.003) / g, 0.01, g)
+
+    def test_it_is_linear_in_thickness_and_in_conductivity(self):
+        one = thermal.plate_conduction_w_per_k(200.0, 0.003)
+        self.assertAlmostEqual(thermal.plate_conduction_w_per_k(200.0, 0.006), 2.0 * one, places=12)
+        self.assertAlmostEqual(thermal.plate_conduction_w_per_k(50.0, 0.003), 0.25 * one, places=12)
+
+    def test_a_thin_core_conducts_less_and_a_fat_one_more(self):
+        self.assertLess(thermal.plate_conduction_w_per_k(200.0, 0.003, core_fraction=0.3),
+                        thermal.plate_conduction_w_per_k(200.0, 0.003, core_fraction=0.6))
+        self.assertGreater(thermal.plate_conduction_w_per_k(200.0, 0.003, core_fraction=0.9),
+                           thermal.plate_conduction_w_per_k(200.0, 0.003, core_fraction=0.6))
+
+    def test_the_design_plate_lands_inside_the_swept_band(self):
+        rows = {r["plate"]: r for r in bench.geometry_rows()}
+        design = rows["aluminium, 3 mm"]
+        self.assertAlmostEqual(design["core_to_edge_w_per_k"], 14.8, delta=0.05)
+        self.assertAlmostEqual(design["load_error_k"], 1.2, delta=0.05)
+        swept = [r["load_error_k"] for r in bench.gradient_rows()]
+        self.assertGreater(design["load_error_k"], min(swept))
+        self.assertLess(design["load_error_k"], max(swept))
+        # steel is the pessimistic end the sweep was reaching for, and thickness the other direction
+        self.assertAlmostEqual(rows["steel, 3 mm"]["core_to_edge_w_per_k"], 3.7, delta=0.05)
+        self.assertGreater(rows["steel, 3 mm"]["load_error_k"], 4.0)
+        self.assertLess(rows["aluminium, 5 mm"]["load_error_k"], design["load_error_k"])
+
+    def test_the_readme_quotes_the_geometry_table(self):
+        text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
+        self.assertIn(bench.geometry_table(bench.geometry_rows()), text)
+        flat = ' '.join(text.split())
+        self.assertIn('%.1f W/K' % bench.geometry_rows()[1]["core_to_edge_w_per_k"], flat)
+        self.assertIn('+%.1f K at the load' % bench.geometry_rows()[1]["load_error_k"], flat)
 
 
 if __name__ == '__main__':

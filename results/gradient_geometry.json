@@ -1,0 +1,54 @@
+[
+  {
+    "plate": "aluminium, 2 mm",
+    "k_w_per_mk": 200.0,
+    "thickness_m": 0.002,
+    "core_to_edge_w_per_k": 9.840047193964436,
+    "power_w": 45.80000000000001,
+    "core_c": 52.0305917540202,
+    "edge_c": 49.0110754444702,
+    "load_c": 48.81302835180369,
+    "split_k": 3.0195163095499993,
+    "lumped_load_c": 47.0,
+    "load_error_k": 1.8130283518036876
+  },
+  {
+    "plate": "aluminium, 3 mm",
+    "k_w_per_mk": 200.0,
+    "thickness_m": 0.003,
+    "core_to_edge_w_per_k": 14.760070790946656,
+    "power_w": 45.80000000000001,
+    "core_c": 51.36985501773429,
+    "edge_c": 49.3328628160381,
+    "load_c": 48.2230848372627,
+    "split_k": 2.0369922016961866,
+    "lumped_load_c": 47.0,
+    "load_error_k": 1.2230848372626966
+  },
+  {
+    "plate": "aluminium, 5 mm",
+    "k_w_per_mk": 200.0,
+    "thickness_m": 0.005,
+    "core_to_edge_w_per_k": 24.60011798491109,
+    "power_w": 45.80000000000001,
+    "core_c": 50.8298216517828,
+    "edge_c": 49.59586607867686,
+    "load_c": 47.74091218909173,
+    "split_k": 1.2339555731059377,
+    "lumped_load_c": 47.0,
+    "load_error_k": 0.7409121890917305
+  },
+  {
+    "plate": "steel, 3 mm",
+    "k_w_per_mk": 50.0,
+    "thickness_m": 0.003,
+    "core_to_edge_w_per_k": 3.690017697736664,
+    "power_w": 45.80000000000001,
+    "core_c": 55.11388478241855,
+    "edge_c": 47.50947169687362,
+    "load_c": 51.56596855573079,
+    "split_k": 7.604413085544934,
+    "lumped_load_c": 47.0,
+    "load_error_k": 4.565968555730791
+  }
+]

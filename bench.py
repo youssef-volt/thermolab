@@ -9,6 +9,7 @@ import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 import numpy as np
 
+import thermal
 from thermal import (AMBIENT, CONTROLLERS, DT, GradientPlant, MAX_W, NOMINAL, Plant,
                      TimeProportioned, metrics, simulate)
 
@@ -231,6 +232,15 @@ def guard_table(rows):
 
 
 GRADIENT_GS = (6.0, 12.0, 25.0)
+GEOM_START = '<!-- gradient_geometry:start -->'
+GEOM_END = '<!-- gradient_geometry:end -->'
+#: the plates to derive the core-to-edge conductance for: (label, k, thickness)
+GEOMETRY_PLATES = (
+    ('aluminium, 2 mm', thermal.ALUMINIUM_K_W_PER_MK, 0.002),
+    ('aluminium, 3 mm', thermal.ALUMINIUM_K_W_PER_MK, 0.003),
+    ('aluminium, 5 mm', thermal.ALUMINIUM_K_W_PER_MK, 0.005),
+    ('steel, 3 mm', thermal.STEEL_K_W_PER_MK, 0.003),
+)
 GRAD_START = '<!-- gradient:start -->'
 GRAD_END = '<!-- gradient:end -->'
 
@@ -253,6 +263,42 @@ def gradient_rows(setpoint_c=47.0):
                      "lumped_load_c": eq[1] + AMBIENT,
                      "load_error_k": load - (eq[1] + AMBIENT)})
     return rows
+
+
+def geometry_rows(setpoint_c=47.0):
+    """The conductance the sweep above assumes, derived from the plate's material and thickness.
+
+    ``GradientPlant`` takes the core-to-edge conductance as a number, and the gradient section swept
+    three of them because nothing there measured one. A plate of a given material and thickness has
+    only one: radial conduction through the shell between the core and the rim is
+    ``2 pi k t / ln(r_o / r_c)``, and with the split taken as a fraction of the plate's area the
+    radius cancels, leaving ``24.6 k t``. These rows are that number for the plates a cell like this
+    is actually made of, and what each does to the load at the design power.
+    """
+    eq, power = NOMINAL.equilibrium(setpoint_c)
+    lumped_load = eq[1] + AMBIENT
+    rows = []
+    for label, k, t in GEOMETRY_PLATES:
+        g = thermal.plate_conduction_w_per_k(k, t)
+        core, edge, load = GradientPlant(core_to_edge_w_per_k=g).settle(power)
+        rows.append({"plate": label, "k_w_per_mk": k, "thickness_m": t,
+                     "core_to_edge_w_per_k": g, "power_w": power, "core_c": core,
+                     "edge_c": edge, "load_c": load, "split_k": core - edge,
+                     "lumped_load_c": lumped_load, "load_error_k": load - lumped_load})
+    return rows
+
+
+def geometry_table(rows):
+    out = [GEOM_START,
+           '| plate | k (W/m K) | thickness | core to edge (W/K) | core | edge | load |'
+           ' core to edge split | load error |',
+           '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for r in rows:
+        out.append('| %s | %.0f | %.0f mm | %.1f | %.1f C | %.1f C | %.1f C | %.1f K | %+.1f K |' % (
+            r["plate"], r["k_w_per_mk"], 1000.0 * r["thickness_m"],
+            r["core_to_edge_w_per_k"], r["core_c"], r["edge_c"], r["load_c"],
+            r["split_k"], r["load_error_k"]))
+    return '\n'.join([*out, GEOM_END])
 
 
 def gradient_table(rows):
@@ -414,6 +460,7 @@ def main():
     lag = lag_rows()
     actuator = actuator_rows()
     gradient = gradient_rows()
+    geometry = geometry_rows()
     guard = guard_rows()
     (ROOT / 'results').mkdir(exist_ok=True)
     (ROOT / 'figures').mkdir(exist_ok=True)
@@ -421,6 +468,8 @@ def main():
     (ROOT / 'results/guard.json').write_text(json.dumps(guard, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/gradient.json').write_text(
         json.dumps(gradient, indent=2, allow_nan=False) + '\n')
+    (ROOT / 'results/gradient_geometry.json').write_text(
+        json.dumps(geometry, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/actuator.json').write_text(
         json.dumps(actuator, indent=2, allow_nan=False) + '\n')
     prop = proportion_rows()
@@ -443,6 +492,9 @@ def main():
     before = text.index(GRAD_START)
     after = text.index(GRAD_END, before) + len(GRAD_END)
     text = text[:before] + gradient_table(gradient) + text[after:]
+    before = text.index(GEOM_START)
+    after = text.index(GEOM_END, before) + len(GEOM_END)
+    text = text[:before] + geometry_table(geometry) + text[after:]
     before = text.index(ALAG_START)
     after = text.index(ALAG_END, before) + len(ALAG_END)
     text = text[:before] + actuator_table(actuator) + text[after:]

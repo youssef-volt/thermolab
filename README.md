@@ -149,12 +149,34 @@ side of the core-to-edge conduction, so a given power needs a bigger temperature
 
 That makes the single-node model optimistic rather than conservative, and the direction of the error
 is the part worth knowing: a design tuned on the lumped plant runs hotter than it expects, and the
-core - the hottest point in the plate - is hotter still than the load the table above controls. The
-three rows bracket the conduction and they do not agree about how much it costs: a well-conducted
-plate (25 W/K) is worth 0.7 K at the load and a poorly conducted one (6 W/K) 2.9 K, so the size of
-the omission is set by a number nothing here measures. That is why the column is a sweep of an
-assumption rather than a fitted value, and why the effect is smaller than the sensor and actuator
-sections above: a few kelvin against their tens.
+core - the hottest point in the plate - is hotter still than the load the table above controls.
+
+### The conductance the sweep was guessing
+
+`core_to_edge_w_per_k` was a free number, and it is not one. Heat leaving the heater's core for the rim
+crosses a cylindrical shell, so `G = 2 pi k t / ln(r_o / r_c)`; and with the split taken as a fraction
+of the plate's *area* - which is what `core_fraction` is, the capacitance of a uniform plate being
+proportional to its area - the radius cancels, leaving `G = 2 pi k t / ln(1/sqrt(f))`, which is
+`24.6 k t` at 0.6. The conductance is the plate's conductivity times its thickness and nothing else,
+so the plate the rest of this repository assumes - 140 J/K of aluminium, which is 3 mm of it - is
+14.8 W/K.
+
+<!-- gradient_geometry:start -->
+| plate | k (W/m K) | thickness | core to edge (W/K) | core | edge | load | core to edge split | load error |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| aluminium, 2 mm | 200 | 2 mm | 9.8 | 52.0 C | 49.0 C | 48.8 C | 3.0 K | +1.8 K |
+| aluminium, 3 mm | 200 | 3 mm | 14.8 | 51.4 C | 49.3 C | 48.2 C | 2.0 K | +1.2 K |
+| aluminium, 5 mm | 200 | 5 mm | 24.6 | 50.8 C | 49.6 C | 47.7 C | 1.2 K | +0.7 K |
+| steel, 3 mm | 50 | 3 mm | 3.7 | 55.1 C | 47.5 C | 51.6 C | 7.6 K | +4.6 K |
+<!-- gradient_geometry:end -->
+
+So the design answer is +1.2 K at the load, not a band. The geometry narrows the sweep's 0.7 to 2.9 K
+in one direction and widens it in another: thickness is worth a factor 2.5 in the conductance and
+about a kelvin at the load, 9.8 W/K and +1.8 K at 2 mm against 24.6 W/K and +0.7 K at 5 mm, while the
+same plate in steel is 3.7 W/K and +4.6 K - which is the case the sweep's pessimistic end was reaching
+for without saying so. The 6 W/K row is not a plate of this capacitance at all: it sits between steel
+and 2 mm aluminium. The effect stays smaller than the sensor and actuator sections above, a kelvin or
+two against their tens, and it is now a kelvin with a reason.
 
 ## What the actuator's own delay costs
 
@@ -368,7 +390,10 @@ These are simulated results for one plant model, controller tuning, and disturba
   splitting the plate into a core and an edge at the same design power drives the load 0.7 to 2.9 K
   hotter than the lumped model, because the loss moves to the rim and the rim is on the far side of
   the core-to-edge conduction. So the single-node tables are optimistic by a few kelvin, and the
-  split's conduction is swept rather than measured. Sensor lag and actuator lag are not in the model the
+  split's conduction is derived rather than swept: `plate_conduction_w_per_k` gives it as
+  `2 pi k t / ln(1/sqrt(core_fraction))` = `24.6 k t`, so the 140 J/K aluminium plate the tables assume
+  is 14.8 W/K and the load error is +1.2 K, with 2 mm at +1.8 K, 5 mm at +0.7 K and the same plate in
+  steel at +4.6 K. Sensor lag and actuator lag are not in the model the
 tables above are computed with, but the sections above measure what each costs - a first-order sensor
 lag on both channels, and on the heater a first-order lag plus whole samples of dead time. The sensor
 lag can be compensated: `LeadCompensated` inverts it exactly and brings a 30 s probe back to the fast
