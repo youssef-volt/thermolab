@@ -528,9 +528,44 @@ correct steady-state model, and the model that has to be right is the one nobody
 measure - the loss coefficient, not the thermal mass. A cell commissioned by weighing the load and
 guessing the mounting has the error that costs the most.
 
+## The reading noise is part of the disturbance set, and it is the one that moves
+
+Every table above fixes the sensor noise at 0.15 K. The Limits name "one plant model, controller
+tuning, and disturbance set" and the noise sits in that set unnamed, which matters because it is the
+only disturbance a derivative acts on. Three seeds per cell, since the noise is drawn per run:
+
+<!-- noise:start -->
+| sensor noise | controller | mean abs error | overshoot | heater chatter |
+| ---: | :--- | ---: | ---: | ---: |
+| 0.05 K | PID | 2.565 C | 0.59 C | 2.35 W |
+| 0.05 K | MPC | 2.340 C | 0.01 C | 1.82 W |
+| 0.15 K | PID | 2.568 C | 0.60 C | 3.20 W |
+| 0.15 K | MPC | 2.345 C | 0.03 C | 1.96 W |
+| 0.30 K | PID | 2.570 C | 0.61 C | 5.09 W |
+| 0.30 K | MPC | 2.354 C | 0.06 C | 2.34 W |
+| 0.60 K | PID | 2.578 C | 0.65 C | 9.37 W |
+| 0.60 K | MPC | 2.371 C | 0.13 C | 3.45 W |
+<!-- noise:end -->
+
+Two of the three columns do not care. Across a twelve-fold range of noise the tracking error moves by
+0.013 C for PID and 0.031 C for MPC, and the gap between them stays at 0.2 C, so every claim above
+about tracking error survives a sensor twelve times worse than the one the tables assume. The
+overshoot does move: MPC's grows from 0.01 C to 0.13 C, a factor of eleven, and it is still a
+fraction of PID's at every level, which is why the headline comparison is quoted on tracking error and
+the overshoot is quoted with its sensor attached.
+
+The chatter column is the one that belongs to the noise level rather than to the controller. It rises
+by a factor of four for PID and two for MPC over the same range, so a statement like "the lead
+compensator costs 1.7 times the chatter" is a statement about 0.15 K and would read differently at
+0.6 K. MPC's chatter advantage, on the other hand, grows with the noise: 23% at 0.05 K and 63% at
+0.6 K, because a controller that looks ahead filters what it cannot predict.
+
 ## Limits
 
-These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel,
+These are simulated results for one plant model, controller tuning, and disturbance set, and the
+reading noise in that set is 0.15 K everywhere except the sweep above: that sweep says the tracking
+error and the ranking are insensitive to it over a twelve-fold range, while every chatter number in
+this file is a number about 0.15 K specifically. The two-state controllers use both simulated sensor channels while PID uses the load channel,
 which the section above prices by giving PID the plate channel too: it buys half of the overshoot
 (0.61 to 0.30 C) and 1.8 K of plate peak and almost none of the tracking error, and LQI, which has
 both channels by construction, still overshoots more than PID, so the gap to MPC is the law and

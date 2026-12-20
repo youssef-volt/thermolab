@@ -377,6 +377,42 @@ class TestRadiation(unittest.TestCase):
         for line in t.radiation_markdown(t.radiation_table()).splitlines():
             self.assertIn(" ".join(line.split()), flat)
 
+class NoiseSweepTests(unittest.TestCase):
+    """The reading noise is part of the disturbance set: which conclusions ride on 0.15 K."""
+
+    @classmethod
+    def setUpClass(cls):
+        import bench
+        cls.rows = {(r['noise_k'], r['controller']): r for r in bench.noise_rows()}
+        cls.readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                       'README.md')).read()
+
+    def test_the_published_level_reproduces_the_headline_gap(self):
+        # the control: at the level every other table uses, the sweep must land on those tables
+        pid, mpc = self.rows[(0.15, 'PID')], self.rows[(0.15, 'MPC')]
+        self.assertAlmostEqual(pid['mae_c'], 2.568, places=2)
+        self.assertAlmostEqual(mpc['mae_c'], 2.345, places=2)
+        self.assertGreater(pid['mae_c'], mpc['mae_c'])
+
+    def test_the_ranking_survives_a_sensor_four_times_worse(self):
+        pid, mpc = self.rows[(0.60, 'PID')], self.rows[(0.60, 'MPC')]
+        self.assertLess(mpc['mae_c'], pid['mae_c'], (pid, mpc))
+        self.assertLess(mpc['chatter_w'], pid['chatter_w'], (pid, mpc))
+
+    def test_chatter_moves_with_the_noise_and_tracking_error_does_not(self):
+        # a check that can fail: if the noise knob were not wired through, these would be equal
+        for name in ('PID', 'MPC'):
+            lo, hi = self.rows[(0.05, name)], self.rows[(0.60, name)]
+            self.assertGreater(hi['chatter_w'], 1.5 * lo['chatter_w'], (name, lo, hi))
+            self.assertLess(hi['mae_c'] - lo['mae_c'], 0.1, (name, lo, hi))
+
+    def test_the_readme_quotes_the_noise_table(self):
+        import bench
+        table = bench.noise_table(bench.noise_rows())
+        for line in table.splitlines():
+            self.assertIn(line, self.readme, line)
+
+
 if __name__ == '__main__':
     unittest.main()
 

@@ -1,0 +1,58 @@
+[
+  {
+    "noise_k": 0.05,
+    "controller": "PID",
+    "mae_c": 2.5651858107622942,
+    "overshoot_c": 0.5907451304734342,
+    "chatter_w": 2.349419822679087
+  },
+  {
+    "noise_k": 0.05,
+    "controller": "MPC",
+    "mae_c": 2.339999722838568,
+    "overshoot_c": 0.010872458894984524,
+    "chatter_w": 1.818027631811436
+  },
+  {
+    "noise_k": 0.15,
+    "controller": "PID",
+    "mae_c": 2.5684309849030087,
+    "overshoot_c": 0.596249219046778,
+    "chatter_w": 3.1987717573053778
+  },
+  {
+    "noise_k": 0.15,
+    "controller": "MPC",
+    "mae_c": 2.3454638295121093,
+    "overshoot_c": 0.03176858523450458,
+    "chatter_w": 1.9568703176498197
+  },
+  {
+    "noise_k": 0.3,
+    "controller": "PID",
+    "mae_c": 2.5704422866366072,
+    "overshoot_c": 0.6100564493618089,
+    "chatter_w": 5.085827896576229
+  },
+  {
+    "noise_k": 0.3,
+    "controller": "MPC",
+    "mae_c": 2.353912000503063,
+    "overshoot_c": 0.06311305727332932,
+    "chatter_w": 2.338645876799712
+  },
+  {
+    "noise_k": 0.6,
+    "controller": "PID",
+    "mae_c": 2.5777332726965647,
+    "overshoot_c": 0.6516612620168066,
+    "chatter_w": 9.371509124223978
+  },
+  {
+    "noise_k": 0.6,
+    "controller": "MPC",
+    "mae_c": 2.37099990499814,
+    "overshoot_c": 0.12580200120698729,
+    "chatter_w": 3.4491012377574335
+  }
+]

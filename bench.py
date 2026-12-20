@@ -22,6 +22,8 @@ PROP_START = '<!-- proportion:start -->'
 PROP_END = '<!-- proportion:end -->'
 PCTRL_START = '<!-- proportion-control:start -->'
 PCTRL_END = '<!-- proportion-control:end -->'
+NOISE_START = '<!-- noise:start -->'
+NOISE_END = '<!-- noise:end -->'
 START = '<!-- results:start -->'
 END = '<!-- results:end -->'
 
@@ -153,6 +155,44 @@ def actuator_lead_rows(scenario="nominal", seed=0):
                      "overshoot_c": m["initial_overshoot_c"],
                      "chatter_w": float(np.sqrt((np.diff(watts) ** 2).mean()))})
     return rows
+
+
+def noise_rows(levels=(0.05, 0.15, 0.30, 0.60), controllers=('PID', 'MPC'), seeds=(0, 1, 2)):
+    """The reading noise every other table fixes at 0.15 K, swept.
+
+    The Limits open with "one plant model, controller tuning, and disturbance set", and the noise is
+    part of that set without being named. It matters more than the other omissions because it is what
+    a derivative amplifies: the lead compensator's chatter and the MPC's estimate both ride on it.
+    Three seeds per cell, because the noise is drawn per run and one seed would be a coin toss.
+    """
+    import numpy as np
+    import thermal
+    rows = []
+    for level in levels:
+        for name in controllers:
+            mae, over, chat = [], [], []
+            for seed in seeds:
+                trace = thermal.simulate(name, "nominal", seed, sensor_noise_k=level)
+                m = thermal.metrics(trace)
+                watts = np.array([row[4] for row in trace], dtype=float)
+                mae.append(m["mean_abs_error_c"])
+                over.append(m["initial_overshoot_c"])
+                chat.append(float(np.sqrt((np.diff(watts) ** 2).mean())))
+            rows.append({"noise_k": level, "controller": name,
+                         "mae_c": float(np.mean(mae)), "overshoot_c": float(np.mean(over)),
+                         "chatter_w": float(np.mean(chat))})
+    return rows
+
+
+def noise_table(rows):
+    lines = [NOISE_START,
+             "| sensor noise | controller | mean abs error | overshoot | heater chatter |",
+             "| ---: | :--- | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.2f K | %s | %.3f C | %.2f C | %.2f W |" % (
+            r["noise_k"], r["controller"], r["mae_c"], r["overshoot_c"], r["chatter_w"]))
+    lines.append(NOISE_END)
+    return "\n".join(lines)
 
 
 def actuator_lead_markdown(rows):
@@ -570,6 +610,9 @@ def main():
     plate = plate_channel_rows()
     (ROOT / 'results/plate_channel.json').write_text(
         json.dumps(plate, indent=2, allow_nan=False) + '\n')
+    noise = noise_rows()
+    (ROOT / 'results/noise.json').write_text(
+        json.dumps(noise, indent=2, allow_nan=False) + '\n')
     prop = proportion_rows()
     prop_ctrl = proportion_control_rows()
     (ROOT / 'results/proportion.json').write_text(
@@ -602,6 +645,9 @@ def main():
     before = text.index(PROP_START)
     after = text.index(PROP_END, before) + len(PROP_END)
     text = text[:before] + proportion_table(prop) + text[after:]
+    before = text.index(NOISE_START)
+    after = text.index(NOISE_END, before) + len(NOISE_END)
+    text = text[:before] + noise_table(noise) + text[after:]
     before = text.index(PCTRL_START)
     after = text.index(PCTRL_END, before) + len(PCTRL_END)
     dest.write_text(text[:before] + proportion_control_table(prop_ctrl) + text[after:])

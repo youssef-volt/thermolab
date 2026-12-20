@@ -475,11 +475,15 @@ class LeadCompensated:
 
 def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
              actuator_delay_s=0.0, command_lead_tau_s=0.0, proportion_period_s=0.0,
-             min_on_s=0.0):
+             min_on_s=0.0, sensor_noise_k=0.15):
     """Same noisy sensors and disturbances for all controllers within a paired trial.
 
     ``proportion_period_s`` switches the element on a duty cycle of that window instead of handing it
     the continuous command, which is what a relay or an SSR does; zero leaves the command alone.
+
+    ``sensor_noise_k`` is the standard deviation of the reading noise on both channels, K. Every
+    published table uses 0.15 K and nothing above it; the sweep that prices the choice is in the
+    README, and it exists because the noise is what a derivative acts on.
 
     ``command_lead_tau_s`` pre-shapes the controller's own output before the actuator sees it: the
     heater's first-order lag has the same exact inverse as the probe's, so a command of
@@ -508,7 +512,7 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
     trace = []
     for k, ts in enumerate(t):
         target = 47.0 if ts < 700 else 42.0
-        readings = sensor(x) + rng.normal(0, 0.15, 2)
+        readings = sensor(x) + rng.normal(0, sensor_noise_k, 2)
         wanted = control.update(readings, target)
         if command_lead_tau_s > 0.0:
             if prev_wanted is not None:
