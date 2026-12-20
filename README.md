@@ -481,13 +481,63 @@ columns: 1.05 °C of overshoot against 0.61 and a 55.0 °C plate peak against 54
 predicting the transient and constraining the power that would overshoot, which is a property of the
 law. Giving PID the plate channel is worth half of LQI's deficit and none of MPC's advantage.
 
+## Whether the gap to MPC is the law or the model
+
+The plate-channel section gave PID the second sensor and concluded that the gap to MPC is the law
+rather than the information, because the extra channel bought half the overshoot and almost none of
+the tracking error. That is a statement about information, and it leaves the other thing MPC has and
+PID does not: an internal model. PID and LQI are model-free - they never ask what the plant is - so an
+MPC with the wrong plant is the fair version of the comparison.
+
+`bench.model_mismatch_rows` runs it. The plant the controllers face is always the nominal one; only
+the model inside the MPC changes, first its two heat capacities (a commissioning engineer who did not
+weigh the load) and then its two loss coefficients (one who did not account for the mounting).
+
+```bash
+python -c "import bench; print(bench.model_mismatch_table(bench.model_mismatch_rows()))"
+```
+```
+| controller | mean abs error | overshoot | plate peak | energy |
+| --- | ---: | ---: | ---: | ---: |
+| PID | 2.91 C | 0.61 C | 54.18 C | 13.1 Wh |
+| LQI | 2.94 C | 1.05 C | 54.89 C | 13.1 Wh |
+| MPC, model 0.5x | 2.80 C | 0.02 C | 52.25 C | 12.9 Wh |
+| MPC, model 0.7x | 2.78 C | 0.02 C | 52.51 C | 12.9 Wh |
+| MPC, model 1.0x | 2.76 C | 0.02 C | 52.73 C | 12.9 Wh |
+| MPC, loss 1.5x | 3.87 C | 2.05 C | 54.85 C | 13.9 Wh |
+| MPC, model 1.4x | 2.75 C | 0.02 C | 52.86 C | 12.9 Wh |
+| MPC, model 2.0x | 2.75 C | 0.02 C | 52.87 C | 12.9 Wh |
+```
+
+The two axes behave nothing alike, and the surprise is which one matters. A heat capacity wrong by a
+factor of two - in either direction, over the whole range from half to double - costs the controller
+essentially nothing: the overshoot stays at 0.02 C and the tracking error moves by 0.05 C. A loss
+coefficient wrong by half is enough to lose the advantage completely: at 1.5x the loss the tracking
+error is 3.87 C against PID's 2.91, the overshoot 2.05 C against 0.61, the plate peak higher than
+PID's, and the energy 13.9 Wh against 13.1.
+
+That is the opposite of the intuition that a controller is only as good as its model. The
+capacitances set how fast the plant moves, and the receding horizon re-solves every two seconds
+against what it measures, so a wrong rate is corrected before it accumulates. The loss coefficients
+set *where the plant settles*, and they enter through `equilibrium` as the feedforward the horizon is
+aimed at - a wrong one aims the whole horizon at the wrong operating point, and no amount of
+re-solving fixes an aim.
+
+So the answer to the section's question is narrower than "it is the law": it is the law, given a
+correct steady-state model, and the model that has to be right is the one nobody would think to
+measure - the loss coefficient, not the thermal mass. A cell commissioned by weighing the load and
+guessing the mounting has the error that costs the most.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set. The two-state controllers use both simulated sensor channels while PID uses the load channel,
 which the section above prices by giving PID the plate channel too: it buys half of the overshoot
 (0.61 to 0.30 C) and 1.8 K of plate peak and almost none of the tracking error, and LQI, which has
 both channels by construction, still overshoots more than PID, so the gap to MPC is the law and
-not the information. The model omits spatial temperature gradients, and the gradient section above prices the omission:
+not the information - given a correct steady-state model, which the section above tests by giving the
+MPC the wrong plant: a heat capacity wrong by a factor of two costs it nothing, while a loss
+coefficient wrong by half loses the whole advantage (3.87 C against PID's 2.91). The model that has to
+be right is the one nobody measures. The model omits spatial temperature gradients, and the gradient section above prices the omission:
   splitting the plate into a core and an edge at the same design power drives the load 0.7 to 2.9 K
   hotter than the lumped model, because the loss moves to the rim and the rim is on the far side of
   the core-to-edge conduction. So the single-node tables are optimistic by a few kelvin, and the

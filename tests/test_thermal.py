@@ -409,3 +409,30 @@ class TestPlateChannel(unittest.TestCase):
         for line in table.splitlines():
             self.assertIn(line, readme, line)
 
+
+class ModelMismatchTests(unittest.TestCase):
+    """The gap to MPC survives a wrong thermal mass and does not survive a wrong loss."""
+
+    @classmethod
+    def setUpClass(cls):
+        import bench
+        cls.rows = {r['controller']: r for r in bench.model_mismatch_rows(seeds=range(3))}
+
+    def test_a_wrong_heat_capacity_costs_mpc_nothing(self):
+        for label in ('MPC, model 0.5x', 'MPC, model 2.0x'):
+            r = self.rows[label]
+            self.assertLess(r['overshoot_c'], 0.1, (label, r))
+            self.assertLess(r['mae_c'], self.rows['PID']['mae_c'], (label, r))
+
+    def test_a_wrong_loss_loses_the_advantage(self):
+        r = self.rows['MPC, loss 1.5x']
+        self.assertGreater(r['mae_c'], self.rows['PID']['mae_c'], r)
+        self.assertGreater(r['overshoot_c'], self.rows['PID']['overshoot_c'], r)
+
+    def test_the_readme_quotes_the_mismatch_table(self):
+        import bench
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   'README.md')).read()
+        table = bench.model_mismatch_table(bench.model_mismatch_rows())
+        for line in table.splitlines():
+            self.assertIn(line, readme, line)

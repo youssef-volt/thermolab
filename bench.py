@@ -1,6 +1,7 @@
 """Regenerate the simulated trials, figures, and measured README table."""
 import json
 from pathlib import Path
+from dataclasses import replace
 from statistics import mean, stdev
 
 import matplotlib
@@ -396,6 +397,55 @@ def proportion_control_table(rows):
                         r["controller"], r["mean_abs_error_c"], r["heater_wh"],
                         r["load_ripple_k"]))
     return "\n".join([*lines, PCTRL_END])
+
+
+def model_mismatch_rows(scales=(0.5, 0.7, 1.0, 1.4, 2.0), loss_scales=(1.0, 1.5),
+                        seeds=range(6), scenario="nominal"):
+    """Whether the gap to MPC is the law, or the model the law is handed.
+
+    The plate-channel section concluded that the gap between MPC and the rest is the law rather than
+    the information, because giving PID the second sensor bought half the overshoot and nothing of
+    the tracking error. That is a statement about information and it leaves the other thing MPC has
+    and PID does not: an internal model. PID and LQI are model-free - they never ask what the plant
+    is - so an MPC with the wrong plant is the fair version of the comparison, and this runs it.
+
+    The plant the controllers face is always ``NOMINAL``. Only the model inside the MPC changes: its
+    two capacitances are scaled by ``scale``, which is the mistake a commissioning engineer makes by
+    not weighing the load. At 1.0x it is the model every other table uses.
+    """
+    rows = []
+    variants = [('PID', CONTROLLERS['PID']), ('LQI', CONTROLLERS['LQI'])]
+    for s in scales:
+        for l in loss_scales:
+            if s != 1.0 and l != 1.0:
+                continue          # the two axes are separate: one capacitance error, one loss error
+            model = replace(NOMINAL, plate_j_per_k=NOMINAL.plate_j_per_k * s,
+                            load_j_per_k=NOMINAL.load_j_per_k * s,
+                            plate_loss_w_per_k=NOMINAL.plate_loss_w_per_k * l,
+                            load_loss_w_per_k=NOMINAL.load_loss_w_per_k * l)
+            label = ("MPC, model %.1fx" % s) if l == 1.0 else ("MPC, loss %.1fx" % l)
+            variants.append((label, (lambda m=model: thermal.MPC(plant=m))))
+    for label, factory in variants:
+        mae, overs, plate_peak, wh = [], [], [], []
+        for sc in SCENARIOS:
+            for seed in seeds:
+                m = metrics(simulate(factory, sc, seed))
+                mae.append(m['mean_abs_error_c'])
+                overs.append(m['initial_overshoot_c'])
+                plate_peak.append(m['plate_peak_c'])
+                wh.append(m['heater_wh'])
+        rows.append({'controller': label, 'mae_c': mean(mae), 'overshoot_c': mean(overs),
+                     'plate_peak_c': max(plate_peak), 'energy_wh': mean(wh)})
+    return rows
+
+
+def model_mismatch_table(rows):
+    lines = ["| controller | mean abs error | overshoot | plate peak | energy |",
+             "| --- | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %s | %.2f C | %.2f C | %.2f C | %.1f Wh |" % (
+            r['controller'], r['mae_c'], r['overshoot_c'], r['plate_peak_c'], r['energy_wh']))
+    return "\n".join(lines)
 
 
 def style(ax):
