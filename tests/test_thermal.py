@@ -472,3 +472,51 @@ class ModelMismatchTests(unittest.TestCase):
         table = bench.model_mismatch_table(bench.model_mismatch_rows())
         for line in table.splitlines():
             self.assertIn(line, readme, line)
+
+class ConvectionCurveTest(unittest.TestCase):
+    """The loss curve's shape, and what a controller tuned on a line does on a curve."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = {(r['exponent'], r['controller']): r
+                    for r in bench.convection_rows(exponents=(1.0, 1.33), seeds=range(3))}
+
+    def test_the_default_exponent_is_the_linear_loss_exactly(self):
+        p = thermal.Plant()
+        for d in (-30.0, -3.5, 0.0, 7.0, 28.0, 90.0):
+            self.assertAlmostEqual(p.convective_w(p.plate_loss_w_per_k, d),
+                                   p.plate_loss_w_per_k * d)
+
+    def test_the_exponent_is_renormalised_at_the_reference_difference(self):
+        ref = NOMINAL.convection_reference_c
+        linear_at_ref = NOMINAL.convective_w(NOMINAL.plate_loss_w_per_k, ref)
+        for n in (1.15, 1.25, 1.33):
+            p = thermal.Plant(convection_exponent=n)
+            self.assertAlmostEqual(p.convective_w(p.plate_loss_w_per_k, ref), linear_at_ref, places=9)
+            self.assertLess(p.convective_w(p.plate_loss_w_per_k, 10.0),
+                            linear_at_ref * 10.0 / ref)
+            self.assertGreater(p.convective_w(p.plate_loss_w_per_k, 60.0),
+                               linear_at_ref * 60.0 / ref)
+
+    def test_the_hold_power_at_the_design_point_barely_moves(self):
+        base = NOMINAL.equilibrium(47.0)[1]
+        for n in (1.15, 1.25, 1.33):
+            p = thermal.Plant(convection_exponent=n)
+            self.assertLess(abs(p.equilibrium(47.0)[1] - base) / base, 0.02)
+
+    def test_the_shape_of_the_loss_curve_is_cheap(self):
+        for name in ('PID', 'LQI', 'MPC'):
+            flat, curved = self.rows[(1.0, name)], self.rows[(1.33, name)]
+            self.assertLess(abs(curved['mae_c'] - flat['mae_c']), 0.15, (name, flat, curved))
+        # the overshoot is the one number that sees it, and it stays under a fifth of a degree
+        self.assertGreater(self.rows[(1.33, 'MPC')]['overshoot_c'],
+                           self.rows[(1.0, 'MPC')]['overshoot_c'])
+        self.assertLess(self.rows[(1.33, 'MPC')]['overshoot_c'], 0.2)
+        self.assertLess(self.rows[(1.33, 'MPC')]['mae_c'], self.rows[(1.33, 'PID')]['mae_c'])
+
+    def test_the_readme_quotes_the_convection_table(self):
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   'README.md')).read()
+        table = bench.convection_table(bench.convection_rows())
+        for line in table.splitlines():
+            self.assertIn(line, readme, line)

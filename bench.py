@@ -590,6 +590,57 @@ def plate_channel_table(rows):
     return '\n'.join([*out, PLATE_END])
 
 
+CONV_START = '<!-- convection:start -->'
+CONV_END = '<!-- convection:end -->'
+#: convective exponents the comparison runs the plant at. 1.0 is the linear model every other table
+#: uses; natural convection in air sits between 1.15 and 1.33 depending on the surface and the flow.
+CONVECTION_EXPONENTS = (1.0, 1.15, 1.25, 1.33)
+
+
+def convection_rows(exponents=CONVECTION_EXPONENTS, seeds=range(6)):
+    """What a nonlinear convective loss does to three controllers that were tuned on the linear one.
+
+    The plant's loss to ambient is linear in the temperature difference in every table above, and the
+    Limits say so. Real natural convection in air is nearer ``dT**1.25``: at the design point the loss
+    is the same - ``convection_reference_c`` renormalises the coefficient - but below it the surface
+    loses less and above it loses more. The controllers keep the tuning they have; only the plant
+    they face changes, and the MPC's internal model stays the linear one, which is the mistake any
+    model-based law makes here.
+
+    This is the loss-curve twin of the model-mismatch table: that one scales a coefficient the MPC
+    could have measured, this one changes the shape no linear model can hold.
+    """
+    rows = []
+    for n in exponents:
+        plant = replace(NOMINAL, convection_exponent=n)
+        for name in ('PID', 'LQI', 'MPC'):
+            factory = CONTROLLERS[name]
+            mae, overs, plate_peak, wh = [], [], [], []
+            for sc in SCENARIOS:
+                for seed in seeds:
+                    m = metrics(simulate(factory, sc, seed, plant_override=plant))
+                    mae.append(m['mean_abs_error_c'])
+                    overs.append(m['initial_overshoot_c'])
+                    plate_peak.append(m['plate_peak_c'])
+                    wh.append(m['heater_wh'])
+            rows.append({'exponent': n, 'controller': name, 'mae_c': mean(mae),
+                         'overshoot_c': mean(overs), 'plate_peak_c': max(plate_peak),
+                         'energy_wh': mean(wh)})
+    return rows
+
+
+def convection_table(rows):
+    lines = [CONV_START,
+             "| loss exponent | controller | mean abs error | overshoot | plate peak | energy |",
+             "| ---: | --- | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.2f | %s | %.2f C | %.2f C | %.2f C | %.1f Wh |" % (
+            r['exponent'], r['controller'], r['mae_c'], r['overshoot_c'],
+            r['plate_peak_c'], r['energy_wh']))
+    lines.append(CONV_END)
+    return "\n".join(lines)
+
+
 def main():
     rows, demo = measure()
     lag = lag_rows()
@@ -648,6 +699,10 @@ def main():
     before = text.index(NOISE_START)
     after = text.index(NOISE_END, before) + len(NOISE_END)
     text = text[:before] + noise_table(noise) + text[after:]
+    conv = convection_rows()
+    before = text.index(CONV_START)
+    after = text.index(CONV_END, before) + len(CONV_END)
+    text = text[:before] + convection_table(conv) + text[after:]
     before = text.index(PCTRL_START)
     after = text.index(PCTRL_END, before) + len(PCTRL_END)
     dest.write_text(text[:before] + proportion_control_table(prop_ctrl) + text[after:])

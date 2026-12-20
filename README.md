@@ -528,6 +528,62 @@ correct steady-state model, and the model that has to be right is the one nobody
 measure - the loss coefficient, not the thermal mass. A cell commissioned by weighing the load and
 guessing the mounting has the error that costs the most.
 
+## The loss curve is not a line, and a line is what the model has
+
+The section above concluded that the loss coefficient is the part of the model that has to be right,
+and it priced a coefficient wrong by half. It did not price a coefficient of the right size and the
+wrong *shape*. Every table in this README has the loss to ambient linear in the temperature
+difference; natural convection in air is nearer `dT**1.25`, and a surface loses relatively less just
+above ambient and relatively more far from it than a line says.
+
+`Plant.convective_w` applies the exponent, with the coefficient renormalised at
+`convection_reference_c = 28 K` - the plate's rise at the 47 C design point - so the loss at the
+operating point is the same at every exponent and only the curve either side of it moves. At a 10 K
+difference the plate loses 8.5 W instead of 11.0. The controllers keep the tuning they were given on
+the linear plant, and the MPC's internal model stays linear too, which is the mistake a model-based
+law cannot avoid here: a linear model is all it has.
+
+`bench.convection_rows` runs the three controllers against that plant at four exponents.
+
+```bash
+python -c "import bench; print(bench.convection_table(bench.convection_rows()))"
+```
+```
+<!-- convection:start -->
+| loss exponent | controller | mean abs error | overshoot | plate peak | energy |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1.00 | PID | 2.72 C | 0.59 C | 52.94 C | 12.9 Wh |
+| 1.00 | LQI | 2.72 C | 0.97 C | 53.77 C | 12.9 Wh |
+| 1.00 | MPC | 2.53 C | 0.03 C | 51.78 C | 12.8 Wh |
+| 1.15 | PID | 2.68 C | 0.59 C | 52.83 C | 12.8 Wh |
+| 1.15 | LQI | 2.67 C | 0.96 C | 53.65 C | 12.8 Wh |
+| 1.15 | MPC | 2.50 C | 0.06 C | 51.74 C | 12.7 Wh |
+| 1.25 | PID | 2.67 C | 0.60 C | 52.76 C | 12.8 Wh |
+| 1.25 | LQI | 2.65 C | 0.94 C | 53.57 C | 12.8 Wh |
+| 1.25 | MPC | 2.50 C | 0.09 C | 51.71 C | 12.7 Wh |
+| 1.33 | PID | 2.65 C | 0.59 C | 52.71 C | 12.7 Wh |
+| 1.33 | LQI | 2.63 C | 0.95 C | 53.56 C | 12.7 Wh |
+| 1.33 | MPC | 2.49 C | 0.10 C | 51.68 C | 12.6 Wh |
+<!-- convection:end -->
+The shape of the loss curve costs almost nothing, and the reason is the one that made a wrong heat
+capacity free. Renormalising at the design difference keeps the aim right - the loss at 47 C is what
+`equilibrium` feeds the horizon - and the exponent only changes the rate away from that point, which
+the receding horizon corrects before it accumulates. At the steepest exponent here, 1.33, PID's
+tracking error moves from 2.72 to 2.65 C and the MPC's from 2.53 to 2.49, and the energy falls 0.2 Wh
+for all three controllers.
+
+The one number that does move is the MPC's overshoot, 0.03 to 0.10 C: three times as much, and still
+a tenth of a degree. Below the design difference a steeper curve loses less - 8.5 W against 11.0 at a
+10 K difference - so the plant is less damped on the approach, and the overshoot is the only part of
+the response that sees it.
+
+Put the two axes together: a loss coefficient wrong in size loses the whole advantage, and one wrong
+in shape costs 0.07 C. What the model has to get right is where the plant settles, not how it gets
+there, so a fit that matches the operating point is enough - the opposite of what a modeller would
+tune first.
+
+```
+
 ## The reading noise is part of the disturbance set, and it is the one that moves
 
 Every table above fixes the sensor noise at 0.15 K. The Limits name "one plant model, controller
@@ -590,8 +646,12 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   what that means: a fall from 60 C to 40 C takes 158 s in still air and 84 s with twice the
   convection, and the same fan doubles the power needed to hold 47 C, from 45.8 W to 91.6 W, which is
   the whole element - at four times the convection the cell cannot hold that setpoint at all. Those
-  are convective-only numbers: the plant's loss to ambient is linear in the temperature difference
-  and nothing radiates. With radiation in (`Plant(emissivity=...)`, 0.9 for an anodised plate) the
+  are convective-only numbers: with the exponent at its default 1.0 the plant's loss to ambient is
+  linear in the temperature difference, and nothing radiates. `Plant(convection_exponent=...)` sets
+  that exponent with the coefficient renormalised at the design difference, and the section above
+  prices the shape: at 1.33 the tracking error and the ranking are unmoved (PID 2.65 C against 2.72,
+  MPC 2.49 against 2.53) and the MPC's overshoot goes from 0.03 to 0.10 C, so a loss coefficient wrong
+  in size loses the whole advantage while one wrong in shape costs a tenth of a degree. With radiation in (`Plant(emissivity=...)`, 0.9 for an anodised plate) the
   hold at 47 C is 73.3 W and the cell runs out of element at twice the convection rather than four
   times, because the fan scales only the convective half. The element is a switch in one section only: `TimeProportioned` prices a duty-cycled heater
   (a 10 s window resolves 38.0 or 57.0 W and nothing between, and swings the plate 1.75 K), and every

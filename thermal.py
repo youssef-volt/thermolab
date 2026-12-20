@@ -36,6 +36,23 @@ class Plant:
     #: what a fan does to the losses: both surfaces lose ``convection_scale`` times as fast to
     #: ambient. 1.0 is the still-air cell every table above uses.
     convection_scale: float = 1.0
+    #: the exponent of the convective loss in the temperature difference. 1.0 is the linear model
+    #: every table above was computed with; natural convection in air is nearer 1.25, and a
+    #: controller tuned on the linear plant sees a different gain when it is not 1.
+    convection_exponent: float = 1.0
+    #: the temperature difference the convective coefficient is quoted at, K. The exponent changes the
+    #: shape of the loss, not its size at the design point, so the coefficient is renormalised here:
+    #: at this difference a plant with any exponent loses exactly what the linear one loses, and the
+    #: only thing being varied is the curve either side of it.
+    convection_reference_c: float = 28.0
+
+    def convective_w(self, node_loss_w_per_k, delta_c):
+        """The convective loss at a temperature difference, W, with the exponent applied."""
+        n = self.convection_exponent
+        if n == 1.0:
+            return node_loss_w_per_k * delta_c
+        scale = self.convection_reference_c ** (1.0 - n)
+        return node_loss_w_per_k * scale * math.copysign(abs(delta_c) ** n, delta_c)
 
     def radiative_w_per_k(self, node_loss_w_per_k: float) -> float:
         """The radiation coefficient for a surface that convects ``node_loss_w_per_k``, W/K^4.
@@ -55,10 +72,12 @@ class Plant:
         pt, at = plate + KELVIN, ambient_c + KELVIN
         lt = load + KELVIN
         dplate = (watts - transfer
-                  - self.convection_scale * self.plate_loss_w_per_k * (plate - ambient_c)
+                  - self.convection_scale * self.convective_w(self.plate_loss_w_per_k,
+                                                              plate - ambient_c)
                   - self.radiative_w_per_k(self.plate_loss_w_per_k) * (pt ** 4 - at ** 4))
         dload = (transfer - extraction_w
-                 - self.convection_scale * self.load_loss_w_per_k * (load - ambient_c)
+                 - self.convection_scale * self.convective_w(self.load_loss_w_per_k,
+                                                             load - ambient_c)
                  - self.radiative_w_per_k(self.load_loss_w_per_k) * (lt ** 4 - at ** 4))
         return np.array([plate + DT * dplate / self.plate_j_per_k,
                          load + DT * dload / self.load_j_per_k])
@@ -79,8 +98,8 @@ class Plant:
         """
         load = setpoint - AMBIENT
         plate = load * (1.0 + self.load_loss_w_per_k / self.coupling_w_per_k)
-        power = (self.convection_scale * self.plate_loss_w_per_k * plate
-                 + self.convection_scale * self.load_loss_w_per_k * load
+        power = (self.convection_scale * self.convective_w(self.plate_loss_w_per_k, plate)
+                 + self.convection_scale * self.convective_w(self.load_loss_w_per_k, load)
                  + self.radiative_w_per_k(self.plate_loss_w_per_k)
                  * ((plate + AMBIENT + KELVIN) ** 4 - (AMBIENT + KELVIN) ** 4)
                  + self.radiative_w_per_k(self.load_loss_w_per_k)
@@ -475,7 +494,7 @@ class LeadCompensated:
 
 def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
              actuator_delay_s=0.0, command_lead_tau_s=0.0, proportion_period_s=0.0,
-             min_on_s=0.0, sensor_noise_k=0.15):
+             min_on_s=0.0, sensor_noise_k=0.15, plant_override=None):
     """Same noisy sensors and disturbances for all controllers within a paired trial.
 
     ``proportion_period_s`` switches the element on a duty cycle of that window instead of handing it
@@ -503,6 +522,9 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
                       np.full(t.shape, AMBIENT), 38.0 * ((t >= 470) & (t < 530))),
     }
     plant, ambient, extraction = loads[scenario]
+    if plant_override is not None:
+        # the scenario's disturbance and ambient stay; only the physics the controller faces changes
+        plant = plant_override
     x = np.array([AMBIENT, AMBIENT])
     # ``controller`` is a name in CONTROLLERS, or a callable that builds one, so a variant with a
     # different parameter can be run through the same simulation
