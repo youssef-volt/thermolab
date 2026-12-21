@@ -1,5 +1,6 @@
 """Regenerate the simulated trials, figures, and measured README table."""
 import json
+import math
 from pathlib import Path
 from dataclasses import replace
 from statistics import mean, stdev
@@ -405,6 +406,60 @@ def proportion_table(rows):
                         r["quantization_w"], r["mean_w"], r["plate_ripple_k"],
                         r["load_ripple_k"], r["predicted_plate_ripple_k"]))
     return "\n".join([*lines, PROP_END])
+
+
+MINON_START = '<!-- minon:start -->'
+MINON_END = '<!-- minon:end -->'
+
+
+def min_on_rows(period_s=20.0, min_on_s=(0.0, 2.0, 4.0, 6.0),
+                commands=(5.0, 10.0, 20.0), settle_s=1200.0, window_s=600.0):
+    """What a switch's minimum on-time costs, which is a bias rather than a ripple.
+
+    The window section above prices the duty cycle with a switch that can be on for any number of
+    samples. A relay cannot: it needs tens of milliseconds to close and a triac needs a fraction of a
+    mains cycle, so a command that asks for less than that is delivered as the shortest on-time the
+    device has. The mean power is then wrong by the difference, and it is wrong in one direction -
+    every small command is delivered too high - which is a bias an integrator has to absorb and a
+    plate that overshoots.
+    """
+    rows = []
+    for command in commands:
+        for min_on in min_on_s:
+            prop = TimeProportioned(period_s, MAX_W, min_on)
+            plant = Plant()
+            x = np.array([AMBIENT, AMBIENT])
+            t = 0.0
+            plate, watts = [], []
+            while t < settle_s + window_s:
+                w = prop(command)
+                x = plant.step(x, w, AMBIENT)
+                t += DT
+                if t >= settle_s:
+                    plate.append(x[0])
+                    watts.append(w)
+            mean_w = float(np.mean(watts))
+            asked = min(1.0, command / MAX_W) * prop.samples
+            on_samples = max(int(round(asked)), int(math.ceil(min_on / DT)) if min_on > 0 else 0)
+            rows.append({"command_w": command, "min_on_s": min_on,
+                         "samples_asked": asked,
+                         "samples_forced": min(on_samples, prop.samples),
+                         "mean_w": mean_w, "error_w": mean_w - command,
+                         "error_pct": 100.0 * (mean_w - command) / command,
+                         "plate_ripple_k": float(np.max(plate) - np.min(plate))})
+    return rows
+
+
+def min_on_table(rows):
+    lines = [MINON_START,
+             "| Command (W) | Minimum on-time (s) | Samples asked | Samples delivered"
+             " | Mean power (W) | Error (W) | Error | Plate swing (K) |",
+             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %.1f | %.2f | %.2f | %d | %.2f | %+.2f | %+.1f%% | %.2f |" % (
+            r["command_w"], r["min_on_s"], r["samples_asked"], r["samples_forced"],
+            r["mean_w"], r["error_w"], r["error_pct"], r["plate_ripple_k"]))
+    return "\n".join([*lines, MINON_END])
 
 
 def proportion_control_rows(periods=(0.0, 4.0, 10.0), seeds=range(6), scenario="nominal"):

@@ -633,6 +633,44 @@ measured here.
 
 ```
 
+## The switch's minimum on-time, which is a bias rather than a ripple
+
+The window section above prices a duty-cycled heater with a switch that can be on for any number of
+samples. A relay cannot - it needs tens of milliseconds to close - so `TimeProportioned` has a
+`min_on_s` knob, and until this section nothing measured it. It is not a ripple: a command that asks
+for less than the minimum is delivered as the shortest burst the device has, every window, so the
+mean power is wrong in one direction and an integrator has to absorb it.
+
+<!-- minon:start -->
+| Command (W) | Minimum on-time (s) | Samples asked | Samples delivered | Mean power (W) | Error (W) | Error | Plate swing (K) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5.0 | 0.00 | 0.53 | 1 | 9.47 | +4.47 | +89.4% | 1.28 |
+| 5.0 | 2.00 | 0.53 | 1 | 9.47 | +4.47 | +89.4% | 1.28 |
+| 5.0 | 4.00 | 0.53 | 2 | 18.94 | +13.94 | +278.7% | 2.26 |
+| 5.0 | 6.00 | 0.53 | 3 | 28.41 | +23.41 | +468.1% | 2.96 |
+| 10.0 | 0.00 | 1.05 | 1 | 9.47 | -0.53 | -5.3% | 1.28 |
+| 10.0 | 2.00 | 1.05 | 1 | 9.47 | -0.53 | -5.3% | 1.28 |
+| 10.0 | 4.00 | 1.05 | 2 | 18.94 | +8.94 | +89.4% | 2.26 |
+| 10.0 | 6.00 | 1.05 | 3 | 28.41 | +18.41 | +184.1% | 2.96 |
+| 20.0 | 0.00 | 2.11 | 2 | 18.94 | -1.06 | -5.3% | 2.26 |
+| 20.0 | 2.00 | 2.11 | 2 | 18.94 | -1.06 | -5.3% | 2.26 |
+| 20.0 | 4.00 | 2.11 | 2 | 18.94 | -1.06 | -5.3% | 2.26 |
+| 20.0 | 6.00 | 2.11 | 3 | 28.41 | +8.41 | +42.0% | 2.96 |
+<!-- minon:end -->
+
+Two things in that table. The quantisation is already there without any minimum on-time: 5 W in a
+20 s window is half a sample, and the switch delivers one, which is 9.47 W against 5 asked, +89%. The
+minimum on-time then multiplies it - 4 s of it makes the same command 18.94 W and 6 s makes it 28.41 W
+- and it is not confined to the smallest command: 10 W is fine to within 5% until the minimum exceeds
+its own on-time, and then it jumps. So the knob does not smooth a small command, it floors it, and the
+floor is a function of the window and the element rather than of the demand.
+
+Writing this section found a bug in the knob itself. The floor was applied only when the rounded
+on-count was already non-zero, so the one case it exists for - a command too small to round to a
+sample - was delivered as nothing at all, and every minimum on-time from 0.1 s to 2 s read identically
+in the first version of this table. It now applies to any non-zero command, which leaves every
+existing number in this file untouched, because every other table runs with `min_on_s = 0`.
+
 ## The reading noise is part of the disturbance set, and it is the one that moves
 
 Every table above fixes the sensor noise at 0.15 K. The Limits name "one plant model, controller

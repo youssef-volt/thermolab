@@ -547,3 +547,34 @@ class HorizonTests(unittest.TestCase):
         table = bench.horizon_table(bench.horizon_rows())
         for line in table.splitlines():
             self.assertIn(line, readme, line)
+
+class MinOnTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.min_on_rows()
+        cls.by = {(r["command_w"], r["min_on_s"]): r for r in cls.rows}
+
+    def test_a_minimum_on_time_floors_any_nonzero_command(self):
+        prop = thermal.TimeProportioned(20.0, thermal.MAX_W, 4.0)
+        delivered = [prop(5.0) for _ in range(10)]
+        self.assertEqual(sum(1 for w in delivered if w > 0.0), 2)
+
+    def test_and_it_never_touches_a_zero_command(self):
+        prop = thermal.TimeProportioned(20.0, thermal.MAX_W, 6.0)
+        self.assertTrue(all(prop(0.0) == 0.0 for _ in range(10)))
+
+    def test_the_bias_grows_with_the_minimum_on_time(self):
+        errs = [self.by[(5.0, m)]["error_w"] for m in (0.0, 2.0, 4.0, 6.0)]
+        self.assertEqual(errs, sorted(errs))
+
+    def test_the_floor_is_a_fraction_of_the_element_and_the_window(self):
+        row = self.by[(5.0, 6.0)]
+        # three samples of ten in the window, and the measured window is not an exact number of
+        # periods, so this is the fraction to a part in two hundred rather than to the last digit
+        self.assertLess(abs(row["mean_w"] - thermal.MAX_W * 3.0 / 10.0) / (thermal.MAX_W * 0.3), 0.005)
+
+    def test_the_readme_quotes_the_min_on_table(self):
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   'README.md')).read()
+        for line in bench.min_on_table(self.rows).splitlines():
+            self.assertIn(line, readme, line)

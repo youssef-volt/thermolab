@@ -442,7 +442,10 @@ class TimeProportioned:
         if self._count % self.samples == 0:
             frac = min(max(float(watts) / self.max_w, 0.0), 1.0)
             on = int(round(frac * self.samples))
-            if on and self.min_on_s > 0.0:
+            # the minimum on-time applies to any command that asks for anything at all, including one
+            # that rounds to no samples: that case is exactly what the knob is for, and requiring
+            # ``on`` here made it a no-op for the small commands it exists to model
+            if frac > 0.0 and self.min_on_s > 0.0:
                 on = max(on, int(math.ceil(self.min_on_s / DT)))
                 on = min(on, self.samples)
             self._on = on
