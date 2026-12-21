@@ -752,6 +752,51 @@ def horizon_table(rows):
     return "\n".join(lines)
 
 
+def md_to_html(md):
+    """The tables in this README are simple enough that a dozen lines are a full parser."""
+    out, rows = [], [line for line in md.strip().splitlines()
+                     if line.strip() and not line.strip().startswith("<!--")]
+    out.append("<table><thead><tr>")
+    for cell in rows[0].strip("|").split("|"):
+        out.append("<th>%s</th>" % cell.strip())
+    out.append("</tr></thead><tbody>")
+    for row in rows[2:]:
+        out.append("<tr>")
+        for cell in row.strip("|").split("|"):
+            out.append("<td>%s</td>" % cell.strip())
+        out.append("</tr>")
+    out.append("</tbody></table>")
+    return "".join(out)
+
+
+def write_page(rows, guard, actuator, gradient, geometry, noise, plate, prop):
+    """The demo page: the same tables the README carries, as one file that opens from the repo."""
+    import shutil
+    docs = ROOT / "docs"
+    docs.mkdir(exist_ok=True)
+    css = ("body{font-family:system-ui,sans-serif;max-width:48rem;margin:2rem auto;padding:0 1rem;"
+           "line-height:1.5;color:#16181d}h1{font-size:1.6rem}h2{font-size:1.1rem;margin-top:2rem}"
+           "table{border-collapse:collapse;width:100%;font-size:.9rem;margin:1rem 0}"
+           "th,td{border-bottom:1px solid #e3e5ea;padding:.35rem .5rem;text-align:right}"
+           "th:first-child,td:first-child{text-align:left}img{max-width:100%}")
+    html = ["<!doctype html><meta charset='utf-8'><title>ThermoLab</title><style>" + css + "</style>",
+            "<h1>ThermoLab</h1>",
+            "<p>Three controllers, one simulated hot plate and the same 95 W power limit. PID, LQI "
+            "and MPC heat a load and then meet a colder room and a load that draws heat away.</p>",
+            "<h2>The three controllers</h2>",
+            "<img src='response.png' alt='simulated load temperature and heater power on common axes'>",
+            md_to_html(table(rows)),
+            "<h2>What the sensor's own lag costs</h2>", md_to_html(lag_table(lag_rows())),
+            "<h2>The actuator's own delay</h2>", md_to_html(actuator_table(actuator)),
+            "<h2>A plate guard is not a bound</h2>", md_to_html(guard_table(guard)),
+            "<h2>The plate's own gradient</h2>", md_to_html(gradient_table(gradient)),
+            "<h2>Reading noise</h2>", md_to_html(noise_table(noise)),
+            "<h2>The second sensor</h2>", md_to_html(plate_channel_table(plate)),
+            "<h2>A duty-cycled heater</h2>", md_to_html(proportion_table(prop))]
+    (docs / "index.html").write_text("\n".join(html) + "\n")
+    shutil.copyfile(ROOT / "figures/response.png", docs / "response.png")
+
+
 def main():
     rows, demo = measure()
     lag = lag_rows()
@@ -781,6 +826,7 @@ def main():
         json.dumps({'open_loop': prop, 'closed_loop': prop_ctrl}, indent=2, allow_nan=False) + '\n')
     plots(demo)
     animate(demo)
+    write_page(rows, guard, actuator, gradient, geometry, noise, plate, prop)
     dest = ROOT / 'README.md'
     text = dest.read_text()
     before = text.index(START)

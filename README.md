@@ -7,6 +7,12 @@
   <img alt="code licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-6b7280?style=flat-square">
 </p>
 
+<p align="center">
+  <a href="docs/index.html"><b>Demo page</b></a> &nbsp;·&nbsp;
+  <a href="#reproduce-it"><b>Reproduce it</b></a> &nbsp;·&nbsp;
+  <a href="#limits"><b>Limits</b></a>
+</p>
+
 Three controllers, one simulated hot plate, and the same 95 W power limit. Compare how PID, LQI, and MPC heat a load and respond when the room gets colder or the load draws heat away.
 
 ![Simulated load temperature and heater power, on common axes for all three conditions](figures/response.png)
