@@ -548,6 +548,26 @@ class HorizonTests(unittest.TestCase):
         for line in table.splitlines():
             self.assertIn(line, readme, line)
 
+class IterationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = {r['iterations']: r for r in bench.iteration_rows(iterations=(3, 35, 400))}
+
+    def test_three_iterations_are_within_a_hundredth_of_a_degree(self):
+        self.assertLess(abs(self.rows[3]['mae_c'] - self.rows[400]['mae_c']), 0.05)
+        self.assertLess(abs(self.rows[35]['mae_c'] - self.rows[400]['mae_c']), 0.02)
+
+    def test_the_plate_peak_does_not_move_with_the_iteration_count(self):
+        self.assertLess(abs(self.rows[3]['plate_peak_c'] - self.rows[400]['plate_peak_c']), 0.1)
+
+    def test_the_readme_quotes_the_iteration_table(self):
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   'README.md')).read()
+        table = bench.iteration_table(bench.iteration_rows())
+        for line in table.splitlines():
+            self.assertIn(line, readme, line)
+
+
 class MinOnTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

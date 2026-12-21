@@ -700,6 +700,8 @@ def convection_table(rows):
 HORIZONS = (5, 10, 20, 45, 90)
 HORIZON_START = '<!-- horizon:start -->'
 HORIZON_END = '<!-- horizon:end -->'
+ITER_START = '<!-- iterations:start -->'
+ITER_END = '<!-- iterations:end -->'
 
 
 @lru_cache(maxsize=2)
@@ -824,3 +826,43 @@ def main():
 
 if __name__ == '__main__':
     main()
+
+
+ITERATIONS = (3, 5, 10, 20, 35, 100, 400)
+
+
+def iteration_rows(iterations=ITERATIONS, seeds=range(6)):
+    """How approximate the MPC solve is: the iteration count, swept against a converged solve.
+
+    The Limits say the MPC solve is approximate and constrains power rather than plate temperature.
+    The horizon section prices the horizon and this one prices the other half of the same sentence:
+    the projected-gradient loop runs a fixed 35 iterations whatever state it starts from, so the
+    command it returns is not the minimiser. At 400 iterations the loop has stopped moving on this
+    plant, which makes that row the reference, and the rows below it say what each cheaper solve
+    costs in the plant's own numbers.
+    """
+    rows = []
+    for it in iterations:
+        factory = (lambda it=it: thermal.MPC(iterations=it))
+        mae, overs, plate_peak, wh = [], [], [], []
+        for sc in SCENARIOS:
+            for seed in seeds:
+                m = metrics(simulate(factory, sc, seed))
+                mae.append(m['mean_abs_error_c'])
+                overs.append(m['initial_overshoot_c'])
+                plate_peak.append(m['plate_peak_c'])
+                wh.append(m['heater_wh'])
+        rows.append({'iterations': it, 'mae_c': mean(mae), 'overshoot_c': mean(overs),
+                     'plate_peak_c': max(plate_peak), 'energy_wh': mean(wh)})
+    return rows
+
+
+def iteration_table(rows):
+    lines = [ITER_START,
+             "| iterations per solve | mean abs error | overshoot | plate peak | energy |",
+             "| ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        lines.append("| %d | %.2f C | %.2f C | %.2f C | %.1f Wh |" % (
+            r['iterations'], r['mae_c'], r['overshoot_c'], r['plate_peak_c'], r['energy_wh']))
+    lines.append(ITER_END)
+    return "\n".join(lines)

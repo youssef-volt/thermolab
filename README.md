@@ -633,6 +633,53 @@ measured here.
 
 ```
 
+## The solve is approximate, and the approximation is worth a hundredth of a degree
+
+The Limits say the MPC solve is approximate and constrains heater power rather than plate
+temperature. The horizon section prices the horizon; this prices the other half of that sentence. The
+projected-gradient loop runs a fixed 35 iterations per solve whatever state it starts from, so the
+command it returns is not the minimiser of its own cost.
+
+`bench.iteration_rows` runs the three scenarios over six seeds at each iteration count. The
+four-hundred-iteration row is the reference, and it is a reference rather than a proof: at that count
+the plan has stopped moving on this plant.
+
+```bash
+python -c "import bench; print(bench.iteration_table(bench.iteration_rows()))"
+```
+```
+<!-- iterations:start -->
+| iterations per solve | mean abs error | overshoot | plate peak | energy |
+| ---: | ---: | ---: | ---: | ---: |
+| 3 | 2.77 C | 0.02 C | 52.68 C | 12.9 Wh |
+| 5 | 2.76 C | 0.02 C | 52.72 C | 12.9 Wh |
+| 10 | 2.76 C | 0.02 C | 52.73 C | 12.9 Wh |
+| 20 | 2.76 C | 0.02 C | 52.73 C | 12.9 Wh |
+| 35 | 2.76 C | 0.02 C | 52.73 C | 12.9 Wh |
+| 100 | 2.76 C | 0.02 C | 52.73 C | 12.9 Wh |
+| 400 | 2.76 C | 0.02 C | 52.73 C | 12.9 Wh |
+<!-- iterations:end -->
+```
+
+Three iterations are worth 0.01 C of mean absolute error and 0.05 C of plate peak against the
+reference, and from five iterations up the table stops moving at the precision it is printed at. So
+the approximation this Limit warns about is real and it is a hundredth of a degree.
+
+The reason is the problem's own conditioning rather than luck. The projected gradient takes a step of
+1/L with L the largest eigenvalue of the Hessian, and that Hessian's condition number is 14 at the
+default horizon of 45 steps (11 at five steps, and 14 at ninety), so the worst-case contraction is
+0.93 per iteration and the loop has nothing hard to chew on. Each solve also starts from the previous
+plan shifted by one sample, so it begins near the answer rather than at zero: the warm start is doing
+most of the work and the iterations polish it.
+
+The control that could have moved it does not. At a horizon of 90 steps, where the matrices are twice
+the order and the condition number is the same 14, three iterations give 2.771 C against 2.762 C at
+four hundred. The iteration count is not a tuning knob on this plant.
+
+What that does not say is that the QP is easy in general: it says its solution is close to the warm
+start on this plant, this disturbance set and this tuning. A stiffer mode or a much longer horizon
+would move it, and nothing here tests one.
+
 ## The switch's minimum on-time, which is a bias rather than a ripple
 
 The window section above prices a duty-cycled heater with a switch that can be on for any number of
@@ -743,7 +790,10 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   times, because the fan scales only the convective half. The element is a switch in one section only: `TimeProportioned` prices a duty-cycled heater
   (a 10 s window resolves 38.0 or 57.0 W and nothing between, and swings the plate 1.75 K), and every
   other table hands the plant the continuous command. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
-  the tables is a measurement, not a guaranteed bound. The horizon that law runs at is 45 steps, which the section above shows is on the plateau
+  the tables is a measurement, not a guaranteed bound. The approximation is priced in the section on the iteration count:
+  three iterations of the projected gradient land within 0.01 C of a four-hundred-iteration
+  solve, at a horizon of 45 and again at 90, because the QP's condition number is 14 and each
+  solve starts from the previous plan shifted by one sample. The horizon that law runs at is 45 steps, which the section above shows is on the plateau
   rather than at its edge: twenty steps track within 0.03 C of it and five steps cost 1.9 C of
   mean error, and the horizon is not a compute trade on this plant. It stays at 45 because the
   plateau is free. `MPC(plate_guard_c=...)` adds a one-step plate

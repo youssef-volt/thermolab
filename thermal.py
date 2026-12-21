@@ -290,8 +290,13 @@ class MPC:
     It is a one-step guard rather than a horizon constraint, which is what the section on it measures
     - it is a bound the controller enforces, not a proof that the peak stays under it.
     """
-    def __init__(self, plant=NOMINAL, horizon=45, plate_guard_c=None):
+    def __init__(self, plant=NOMINAL, horizon=45, plate_guard_c=None, iterations=35):
         self.plate_guard_c = plate_guard_c
+        #: projected-gradient iterations per solve. The solve is approximate and this is the knob
+        #: that sets how approximate: the Limits said so and nothing priced it until the section on
+        #: the iteration count, which sweeps it against a solve that is converged for practical
+        #: purposes.
+        self.iterations = int(iterations)
         self.plant = plant
         self.a, b = plant.linear()
         self.horizon = horizon
@@ -314,7 +319,7 @@ class MPC:
         c = self.g.T @ (self.weights * e) - 0.05 * feed
         c[0] -= 0.18 * self.last
         z = self.u.copy()
-        for i in range(1, 36):
+        for i in range(1, self.iterations + 1):
             prev = self.u
             self.u = np.clip(z - self.inv_lip * (self.h @ z + c), 0, MAX_W)
             z = self.u + (i - 1) / (i + 2) * (self.u - prev)
