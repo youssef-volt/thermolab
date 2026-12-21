@@ -1,5 +1,12 @@
 # ThermoLab
 
+<p align="center">
+  <img alt="python" src="https://img.shields.io/badge/python-3.10%2B-0b7285?style=flat-square">
+  <img alt="deps" src="https://img.shields.io/badge/deps-numpy%C2%B7%20matplotlib-0b7285?style=flat-square">
+  <img alt="control" src="https://img.shields.io/badge/control-thermal-1f6f43?style=flat-square">
+  <img alt="code licence" src="https://img.shields.io/badge/code%20licence-not%20chosen-6b7280?style=flat-square">
+</p>
+
 Three controllers, one simulated hot plate, and the same 95 W power limit. Compare how PID, LQI, and MPC heat a load and respond when the room gets colder or the load draws heat away.
 
 ![Simulated load temperature and heater power, on common axes for all three conditions](figures/response.png)
