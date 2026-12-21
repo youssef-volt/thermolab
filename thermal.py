@@ -193,6 +193,74 @@ class GradientPlant:
         return x
 
 
+@dataclass(frozen=True)
+class RingPlate:
+    """The plate as a radial chain of rings, so the split's two nodes can be checked for being two.
+
+    ``SplitPlate`` is a core and an edge, and the Limits say the single-node tables are optimistic by a
+    few kelvin because of it. Two nodes is a choice, not a measurement, so this is the same plate cut
+    into ``rings`` equal-area rings instead: each ring has ``1/rings`` of the plate's capacitance and
+    the same share of its loss to ambient, ring 0 takes the heater, and the load is coupled to ring 0
+    the way ``SplitPlate`` couples it to the core. Conduction between neighbouring rings is the
+    radial one, ``2 pi k t / ln(r[i+1] / r[i])``, and the radius cancels out of the ratio, so the
+    conductances depend only on the ring index:
+
+        G_i = 2 pi k t / ln(sqrt((i + 1) / i))
+
+    At two rings that is exactly ``plate_conduction_w_per_k`` with ``core_fraction = 0.5``, which is
+    the check that says this model and the split are the same physics cut two ways.
+    """
+
+    rings: int = 6
+    base: Plant = NOMINAL
+    k_w_per_mk: float = 200.0
+    thickness_m: float = 0.003
+    #: where the plate loses to ambient: "area" spreads it over every ring's share of the area, which
+    #: is what a plate does, and "rim" puts all of it on the outer ring, which is what GradientPlant
+    #: assumes. At two rings and "rim" the two models are the same equations.
+    loss_at: str = "area"
+    #: explicit Euler sub-steps per ``DT``: the inner rings are stiff (a few joules per kelvin against
+    #: ten watts per kelvin) and one step of two seconds diverges
+    substeps: int = 40
+
+    def conductances(self):
+        return [2.0 * math.pi * self.k_w_per_mk * self.thickness_m
+                / math.log(math.sqrt((i + 1.0) / i)) for i in range(1, self.rings)]
+
+    def step(self, x, watts, ambient_c, extraction_w=0.0):
+        b = self.base
+        n = self.rings
+        cap = b.plate_j_per_k / n
+        if self.loss_at == "rim":
+            loss = np.zeros(n)
+            loss[-1] = b.plate_loss_w_per_k
+        else:
+            loss = np.full(n, b.plate_loss_w_per_k / n)
+        g = self.conductances()
+        h = DT / self.substeps
+        plate = np.array(x[:n], dtype=float)
+        load = float(x[n])
+        for _ in range(self.substeps):
+            d = np.zeros(n)
+            d[0] = watts - g[0] * (plate[0] - plate[1])
+            for i in range(1, n - 1):
+                d[i] = g[i - 1] * (plate[i - 1] - plate[i]) - g[i] * (plate[i] - plate[i + 1])
+            d[n - 1] = g[n - 2] * (plate[n - 2] - plate[n - 1])
+            d = d - loss * (plate - ambient_c)
+            transfer = b.coupling_w_per_k * (plate[0] - load)
+            d[0] -= transfer
+            dload = transfer - extraction_w - b.load_loss_w_per_k * (load - ambient_c)
+            plate = plate + h * d / cap
+            load = load + h * dload / b.load_j_per_k
+        return np.append(plate, load)
+
+    def settle(self, watts, ambient_c=AMBIENT, steps=40000):
+        x = np.full(self.rings + 1, float(ambient_c))
+        for _ in range(steps):
+            x = self.step(x, watts, ambient_c)
+        return x
+
+
 #: the plate every table in this repository assumes: aluminium, 3 mm, 140 J/K of it
 ALUMINIUM_K_W_PER_MK: float = 200.0
 ALUMINIUM_DENSITY_KG_M3: float = 2700.0

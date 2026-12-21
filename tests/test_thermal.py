@@ -413,6 +413,43 @@ class NoiseSweepTests(unittest.TestCase):
             self.assertIn(line, self.readme, line)
 
 
+
+class RingConvergenceTest(unittest.TestCase):
+    """The split's two nodes against the same plate cut into rings."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.ring_convergence_rows()
+        cls.by = {r["rings"]: r for r in cls.rows}
+
+    def test_two_rings_with_the_loss_on_the_rim_is_the_split_itself(self):
+        # the ring model at two rings, rim loss, is GradientPlant with a half-area core: same
+        # conductances, same capacitance split, same loss placement
+        eq, power = thermal.NOMINAL.equilibrium(47.0)
+        g = thermal.GradientPlant(core_fraction=0.5,
+                                  core_to_edge_w_per_k=thermal.plate_conduction_w_per_k(
+                                      core_fraction=0.5))
+        core, edge, load = g.settle(power)
+        self.assertAlmostEqual(self.by[2]["load_c"], float(load), places=3)
+        self.assertAlmostEqual(self.by[2]["core_c"], float(core), places=3)
+
+    def test_more_rings_make_the_gradient_worse_and_the_load_hotter(self):
+        # from three rings up (where the loss is spread over the area) both the load error and the
+        # ring-to-rim spread grow with the resolution, so two nodes is a lower bound
+        three_up = [self.by[n] for n in (3, 4, 6, 12)]
+        self.assertEqual([r["rings"] for r in three_up], [3, 4, 6, 12])
+        for a, b in zip(three_up, three_up[1:]):
+            self.assertLess(a["load_error_k"], b["load_error_k"])
+            self.assertLess(a["core_rim_k"], b["core_rim_k"])
+        # and the split's own answer is inside that range rather than at its end
+        self.assertLess(self.by[2]["load_error_k"], self.by[12]["load_error_k"])
+
+    def test_the_readme_quotes_the_ring_table(self):
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   'README.md')).read()
+        for line in bench.ring_convergence_markdown(self.rows).splitlines():
+            self.assertIn(line, readme, line)
+
 if __name__ == '__main__':
     unittest.main()
 

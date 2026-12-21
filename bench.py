@@ -14,6 +14,7 @@ from functools import lru_cache
 
 import thermal
 from thermal import (AMBIENT, CONTROLLERS, DT, GradientPlant, MAX_W, NOMINAL, PIDPlate, Plant,
+                    RingPlate,
                      TimeProportioned, metrics, simulate)
 
 ROOT = Path(__file__).resolve().parent
@@ -306,6 +307,42 @@ def gradient_rows(setpoint_c=47.0):
                      "lumped_load_c": eq[1] + AMBIENT,
                      "load_error_k": load - (eq[1] + AMBIENT)})
     return rows
+
+
+RING_START = '<!-- rings:start -->'
+RING_END = '<!-- rings:end -->'
+
+
+def ring_convergence_rows(rings=(2, 3, 4, 6, 12), setpoint_c=47.0):
+    """The gradient the split can hold, against the same plate cut into more rings.
+
+    The gradient section puts the plate into a core and an edge and reports what the gradient is worth.
+    Two nodes is a choice, so this cuts the same plate into equal-area rings and asks the question the
+    split cannot answer about itself: is two enough. Ring 2 with the loss on the rim is the split's own
+    equations, which is the check that the two models are the same physics cut two ways.
+    """
+    eq, power = NOMINAL.equilibrium(setpoint_c)
+    lumped_load = eq[1] + AMBIENT
+    rows = []
+    for n in rings:
+        x = RingPlate(rings=n, loss_at="rim" if n == 2 else "area").settle(power)
+        rows.append({"rings": n, "power_w": power, "core_c": float(x[0]),
+                     "rim_c": float(x[-2]), "load_c": float(x[-1]),
+                     "lumped_load_c": lumped_load,
+                     "load_error_k": float(x[-1]) - lumped_load,
+                     "core_rim_k": float(x[0]) - float(x[-2])})
+    return rows
+
+
+def ring_convergence_markdown(rows) -> str:
+    out = [RING_START,
+           "| plate rings | heater ring | rim | load | load against the lumped model | ring to rim |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %d | %.2f C | %.2f C | %.2f C | %+.2f K | %.2f K |" % (
+            r["rings"], r["core_c"], r["rim_c"], r["load_c"], r["load_error_k"], r["core_rim_k"]))
+    out.append(RING_END)
+    return "\n".join(out)
 
 
 def geometry_rows(setpoint_c=47.0):
@@ -802,6 +839,7 @@ def main():
     lag = lag_rows()
     actuator = actuator_rows()
     gradient = gradient_rows()
+    ring_rows = ring_convergence_rows()
     geometry = geometry_rows()
     guard = guard_rows()
     (ROOT / 'results').mkdir(exist_ok=True)
@@ -841,6 +879,9 @@ def main():
     before = text.index(GRAD_START)
     after = text.index(GRAD_END, before) + len(GRAD_END)
     text = text[:before] + gradient_table(gradient) + text[after:]
+    before = text.index(RING_START)
+    after = text.index(RING_END, before) + len(RING_END)
+    text = text[:before] + ring_convergence_markdown(ring_rows) + text[after:]
     before = text.index(GEOM_START)
     after = text.index(GEOM_END, before) + len(GEOM_END)
     text = text[:before] + geometry_table(geometry) + text[after:]

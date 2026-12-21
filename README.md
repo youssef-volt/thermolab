@@ -168,6 +168,36 @@ That makes the single-node model optimistic rather than conservative, and the di
 is the part worth knowing: a design tuned on the lumped plant runs hotter than it expects, and the
 core - the hottest point in the plate - is hotter still than the load the table above controls.
 
+### Is two nodes enough? The same plate cut into rings
+
+The split above is a core and an edge, and two nodes is a choice. The same plate cut into equal-area
+rings answers the question the split cannot answer about itself: each ring carries its share of the
+capacitance and of the loss to ambient, ring 0 takes the heater, the load couples to ring 0, and the
+conduction between neighbours is the radial one, `2 pi k t / ln(sqrt((i + 1) / i))`. At two rings with
+the loss on the rim that is exactly the split's own equations, which is what says the two models are
+the same physics cut two ways.
+
+```bash
+python3 -c "import bench; print(bench.ring_convergence_markdown(bench.ring_convergence_rows()))"
+```
+```
+<!-- rings:start -->
+| plate rings | heater ring | rim | load | load against the lumped model | ring to rim |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 51.84 C | 49.10 C | 48.65 C | +1.65 K | 2.74 K |
+| 3 | 50.93 C | 48.59 C | 47.83 C | +0.83 K | 2.33 K |
+| 4 | 51.33 C | 48.25 C | 48.19 C | +1.19 K | 3.08 K |
+| 6 | 51.97 C | 47.77 C | 48.76 C | +1.76 K | 4.20 K |
+| 12 | 53.21 C | 46.98 C | 49.87 C | +2.87 K | 6.23 K |
+<!-- rings:end -->
+Two nodes is not converged. The split puts the load 1.65 K above the lumped model at the same 45.8 W;
+twelve rings put it 2.87 K above, and the spread from the heater's ring to the rim grows from 2.7 K to
+6.2 K on the way. The direction is the one the section above already gives - the single-node model is
+optimistic - and what is new is the size: the split understates it by about 1.2 K, and the ring number
+is still climbing at twelve, so even that is a lower bound rather than the answer. The rim itself is
+the part that moves: it drops from 49.1 to 47.0 C as the resolution goes up, because a finer rim has
+less of the loss to carry.
+
 ### The conductance the sweep was guessing
 
 `core_to_edge_w_per_k` was a free number, and it is not one. Heat leaving the heater's core for the rim
@@ -775,7 +805,7 @@ both channels by construction, still overshoots more than PID, so the gap to MPC
 not the information - given a correct steady-state model, which the section above tests by giving the
 MPC the wrong plant: a heat capacity wrong by a factor of two costs it nothing, while a loss
 coefficient wrong by half loses the whole advantage (3.87 C against PID's 2.91). The model that has to
-be right is the one nobody measures. The model omits spatial temperature gradients, and the gradient section above prices the omission:
+be right is the one nobody measures. The model omits spatial temperature gradients, and the gradient section above prices the omission, as does the ring section beside it: the two-node split puts the load 1.65 K above the lumped model at the design power and twelve rings put it 2.87 K, so the split's number is a lower bound and the omission is worth more than two nodes can say.
   splitting the plate into a core and an edge at the same design power drives the load 0.7 to 2.9 K
   hotter than the lumped model, because the loss moves to the rim and the rim is on the far side of
   the core-to-edge conduction. So the single-node tables are optimistic by a few kelvin, and the
