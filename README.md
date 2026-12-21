@@ -626,9 +626,10 @@ carries only the plant's numbers and the solve time is quoted here.) The horizon
 forgiving enough that twenty steps would do. The default stays at 45 because it is the safe end of a
 plateau that costs nothing to sit on, not because anything measures better there.
 
-One thing this sweep does not settle: the noise section below shows the MPC's advantage over LQI
-comes from the model rather than the law, and a horizon sweep of the noisy case would say whether a
-shorter horizon is also more robust to the reading noise. That is not measured here.
+One thing this sweep does not settle: the section above on the gap to MPC finds that the gap is the
+law rather than the information, and it is measured at the default horizon. A horizon sweep of the
+noisy case would say whether a shorter horizon is also more robust to the reading noise. That is not
+measured here.
 
 ```
 
