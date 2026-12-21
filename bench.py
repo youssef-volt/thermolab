@@ -9,6 +9,7 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
 import numpy as np
+from functools import lru_cache
 
 import thermal
 from thermal import (AMBIENT, CONTROLLERS, DT, GradientPlant, MAX_W, NOMINAL, PIDPlate, Plant,
@@ -641,6 +642,59 @@ def convection_table(rows):
     return "\n".join(lines)
 
 
+HORIZONS = (5, 10, 20, 45, 90)
+HORIZON_START = '<!-- horizon:start -->'
+HORIZON_END = '<!-- horizon:end -->'
+
+
+@lru_cache(maxsize=2)
+def horizon_rows(horizons=HORIZONS, seeds=range(6)):
+    """What the MPC's horizon is worth: the one number in the law nobody derived.
+
+    The Limits say the MPC solve is approximate. Its horizon is 45 steps and nothing in this
+    repository says why - it is long enough to see the second setpoint change coming and short
+    enough to invert a 45x45 matrix every two seconds. A receding-horizon law with a short horizon
+    is a different controller, so this sweeps it: at each horizon the three scenarios over the same
+    six seeds, plus the cost of one solve.
+    """
+    import time
+    rows = []
+    for h in horizons:
+        factory = (lambda h=h: thermal.MPC(horizon=h))
+        mae, overs, plate_peak, wh = [], [], [], []
+        for sc in SCENARIOS:
+            for seed in seeds:
+                m = metrics(simulate(factory, sc, seed))
+                mae.append(m['mean_abs_error_c'])
+                overs.append(m['initial_overshoot_c'])
+                plate_peak.append(m['plate_peak_c'])
+                wh.append(m['heater_wh'])
+        ctrl = thermal.MPC(horizon=h)
+        readings = np.array([AMBIENT + 5.0, AMBIENT + 3.0])
+        t0 = time.perf_counter()
+        for _ in range(200):
+            ctrl.update(readings, 47.0)
+        solve_ms = 1000.0 * (time.perf_counter() - t0) / 200.0
+        rows.append({'horizon': h, 'mae_c': mean(mae), 'overshoot_c': mean(overs),
+                     'plate_peak_c': max(plate_peak), 'energy_wh': mean(wh),
+                     'solve_ms': solve_ms})
+    return rows
+
+
+def horizon_table(rows):
+    lines = [HORIZON_START,
+             "| horizon, steps | mean abs error | overshoot | plate peak | energy |",
+             "| ---: | ---: | ---: | ---: | ---: |"]
+    # the solve time is measured too, but it is a machine number, not a plant number: it varies
+    # by a few hundredths of a millisecond between runs, so it stays out of the table the test
+    # compares and is quoted in the prose instead.
+    for r in rows:
+        lines.append("| %d | %.2f C | %.2f C | %.2f C | %.1f Wh |" % (
+            r['horizon'], r['mae_c'], r['overshoot_c'], r['plate_peak_c'], r['energy_wh']))
+    lines.append(HORIZON_END)
+    return "\n".join(lines)
+
+
 def main():
     rows, demo = measure()
     lag = lag_rows()
@@ -703,6 +757,10 @@ def main():
     before = text.index(CONV_START)
     after = text.index(CONV_END, before) + len(CONV_END)
     text = text[:before] + convection_table(conv) + text[after:]
+    hor = horizon_rows()
+    before = text.index(HORIZON_START)
+    after = text.index(HORIZON_END, before) + len(HORIZON_END)
+    text = text[:before] + horizon_table(hor) + text[after:]
     before = text.index(PCTRL_START)
     after = text.index(PCTRL_END, before) + len(PCTRL_END)
     dest.write_text(text[:before] + proportion_control_table(prop_ctrl) + text[after:])

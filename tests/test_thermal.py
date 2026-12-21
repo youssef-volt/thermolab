@@ -520,3 +520,30 @@ class ConvectionCurveTest(unittest.TestCase):
         table = bench.convection_table(bench.convection_rows())
         for line in table.splitlines():
             self.assertIn(line, readme, line)
+
+
+class HorizonTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = {r['horizon']: r for r in bench.horizon_rows()}
+
+    def test_a_short_horizon_is_a_worse_controller(self):
+        self.assertGreater(self.rows[5]['mae_c'], 1.5 * self.rows[45]['mae_c'])
+        self.assertGreater(self.rows[10]['mae_c'], self.rows[45]['mae_c'])
+        self.assertGreater(self.rows[20]['mae_c'], self.rows[45]['mae_c'] - 0.05)
+
+    def test_the_default_horizon_is_on_the_plateau(self):
+        self.assertLess(abs(self.rows[90]['mae_c'] - self.rows[45]['mae_c']), 0.05)
+        self.assertLess(abs(self.rows[90]['plate_peak_c'] - self.rows[45]['plate_peak_c']), 0.05)
+        # and the short-horizon peak is underheating, not a margin
+        self.assertLess(self.rows[5]['plate_peak_c'], 50.0)
+
+    def test_the_horizon_is_not_a_compute_trade(self):
+        self.assertLess(self.rows[90]['solve_ms'], 4.0 * self.rows[5]['solve_ms'])
+
+    def test_the_readme_quotes_the_horizon_table(self):
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   'README.md')).read()
+        table = bench.horizon_table(bench.horizon_rows())
+        for line in table.splitlines():
+            self.assertIn(line, readme, line)

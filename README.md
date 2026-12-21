@@ -584,6 +584,54 @@ tune first.
 
 ```
 
+## The horizon, which is the one number in the MPC nobody derived
+
+The Limits say the MPC solve is approximate. Its horizon is 45 steps, and nothing in this repository
+says where that came from: it is long enough to see the second setpoint change coming and short
+enough to invert a 45 by 45 matrix every two seconds. A receding-horizon law with a short horizon is
+a different controller, not a cheaper version of the same one, so the horizon is worth sweeping.
+
+`bench.horizon_rows` runs the three scenarios over six seeds at each horizon, and times one solve.
+
+```bash
+python -c "import bench; print(bench.horizon_table(bench.horizon_rows()))"
+```
+```
+<!-- horizon:start -->
+| horizon, steps | mean abs error | overshoot | plate peak | energy |
+| ---: | ---: | ---: | ---: | ---: |
+| 5 | 4.70 C | 0.00 C | 49.97 C | 12.2 Wh |
+| 10 | 3.11 C | 0.00 C | 50.41 C | 12.8 Wh |
+| 20 | 2.79 C | 0.02 C | 52.45 C | 12.9 Wh |
+| 45 | 2.76 C | 0.02 C | 52.73 C | 12.9 Wh |
+| 90 | 2.76 C | 0.02 C | 52.73 C | 12.9 Wh |
+<!-- horizon:end -->
+
+The law converges fast and then stops changing. Five steps of lookahead is a badly myopic controller:
+it heats until it is close, then coasts, because a five-step window cannot see that the second
+setpoint is coming, and its mean absolute error is 4.70 C against the 2.76 C of the default. Ten
+steps recovers most of that (3.11 C). Twenty is within 0.03 C of the default. Ninety changes nothing
+at all.
+
+The plate peak reads backwards at the short end and is worth being careful with: at five steps the
+plate peaks at 49.97 C, *below* the 50 C setpoint, which is not a safety margin, it is underheating.
+The peak only reaches its steady 52.7 C once the horizon can see the whole move.
+
+So the honest reading of the horizon is that 45 is on the plateau rather than at its edge, and that
+nothing in this plant makes the horizon expensive: one solve costs about 0.3 ms at five steps and
+about 0.3 ms at ninety, because the matrices are small enough that the solve is dominated by Python
+rather than by the matrix order. (Those two numbers are the same to the precision this machine can
+hold: they move by a few hundredths of a millisecond between runs, which is why the table above
+carries only the plant's numbers and the solve time is quoted here.) The horizon is not a compute trade. It is a tracking trade, and the plant is
+forgiving enough that twenty steps would do. The default stays at 45 because it is the safe end of a
+plateau that costs nothing to sit on, not because anything measures better there.
+
+One thing this sweep does not settle: the noise section below shows the MPC's advantage over LQI
+comes from the model rather than the law, and a horizon sweep of the noisy case would say whether a
+shorter horizon is also more robust to the reading noise. That is not measured here.
+
+```
+
 ## The reading noise is part of the disturbance set, and it is the one that moves
 
 Every table above fixes the sensor noise at 0.15 K. The Limits name "one plant model, controller
@@ -656,7 +704,10 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   times, because the fan scales only the convective half. The element is a switch in one section only: `TimeProportioned` prices a duty-cycled heater
   (a 10 s window resolves 38.0 or 57.0 W and nothing between, and swings the plate 1.75 K), and every
   other table hands the plant the continuous command. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
-  the tables is a measurement, not a guaranteed bound. `MPC(plate_guard_c=...)` adds a one-step plate
+  the tables is a measurement, not a guaranteed bound. The horizon that law runs at is 45 steps, which the section above shows is on the plateau
+  rather than at its edge: twenty steps track within 0.03 C of it and five steps cost 1.9 C of
+  mean error, and the horizon is not a compute trade on this plant. It stays at 45 because the
+  plateau is free. `MPC(plate_guard_c=...)` adds a one-step plate
   guard, and the section above measures what it buys: with a fast sensor the peak is already under the
   guard, and with a 30 s sensor the guard does not hold the peak at all - it cuts the load overshoot by
   a quarter and leaves the plate at 55.37 C - because it is acting on a temperature the probe is
