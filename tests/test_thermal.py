@@ -843,6 +843,19 @@ class BenchSectionTests(unittest.TestCase):
             self.assertTrue(callable(getattr(bench, compute, None)), (name, compute))
             self.assertTrue(callable(getattr(bench, table_fn, None)), (name, table_fn))
 
+    def test_no_results_file_carries_a_machine_number(self):
+        # a measured solve time differs by hundredths of a millisecond between runs, so a results file
+        # that carried one would differ from itself in a fresh clone and the empty-git-status check
+        # would fail for a reason that has nothing to do with the physics
+        root = Path(__file__).resolve().parent.parent
+        for section, _c, _t, _s, _e, json_name in bench.SECTIONS:
+            rows = json.loads((root / "results" / json_name).read_text())
+            if isinstance(rows, dict):
+                continue
+            for row in rows:
+                for field in bench._VOLATILE.get(section, ()):
+                    self.assertNotIn(field, row, (section, json_name))
+
     def test_no_block_in_the_readme_is_orphaned(self):
         # a marker pair in the README that no section owns is a table nothing regenerates
         import re

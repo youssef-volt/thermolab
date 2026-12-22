@@ -1183,6 +1183,20 @@ SECTIONS = (
 #: the sections whose rows are a dict of two tables, and which half of it the section prints
 _SPLIT_SECTIONS = {"proportion": "open_loop", "proportion_control": "closed_loop"}
 
+#: fields that are machine numbers rather than plant numbers, and so cannot go in a results file: the
+#: horizon section measures its own solve time, which varies by hundredths of a millisecond between
+#: runs and would make the artifact differ from itself in a fresh clone. The table leaves it out for
+#: the same reason, and the prose quotes it.
+_VOLATILE = {"horizon": ("solve_ms",)}
+
+
+def _artifact(rows, section):
+    """The rows as they can be written down: no machine numbers, because they do not reproduce."""
+    drop = _VOLATILE.get(section)
+    if not drop:
+        return rows
+    return [{k: v for k, v in row.items() if k not in drop} for row in rows]
+
 
 def _call(name):
     return globals()[name]()
@@ -1197,7 +1211,7 @@ def build_section(name):
         printed = rows[_SPLIT_SECTIONS[section]] if section in _SPLIT_SECTIONS else rows
         (ROOT / 'results').mkdir(exist_ok=True)
         (ROOT / 'results' / json_name).write_text(
-            json.dumps(rows, indent=2, allow_nan=False) + '\n')
+            json.dumps(_artifact(rows, section), indent=2, allow_nan=False) + '\n')
         dest = ROOT / 'README.md'
         dest.write_text(replace_block(dest.read_text(), start, end, globals()[table_fn](printed)))
         print('section %s: %d rows, results/%s and the README block rewritten'
