@@ -1,0 +1,90 @@
+[
+  {
+    "watches": "probe",
+    "limit_c": 52.0,
+    "sensor_tau_s": 0.0,
+    "hysteresis_c": 2.0,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 0.0,
+    "energy_wh": 12.306256933729244
+  },
+  {
+    "watches": "probe",
+    "limit_c": 52.0,
+    "sensor_tau_s": 30.0,
+    "hysteresis_c": 2.0,
+    "plate_peak_c": 55.385898047146654,
+    "mean_abs_error_c": 2.5997638725929737,
+    "trips": 0,
+    "off_pct": 0.0,
+    "energy_wh": 12.363803656484976
+  },
+  {
+    "watches": "probe",
+    "limit_c": 47.5,
+    "sensor_tau_s": 0.0,
+    "hysteresis_c": 2.0,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 0.0,
+    "energy_wh": 12.306256933729244
+  },
+  {
+    "watches": "probe",
+    "limit_c": 47.5,
+    "sensor_tau_s": 30.0,
+    "hysteresis_c": 2.0,
+    "plate_peak_c": 55.385898047146654,
+    "mean_abs_error_c": 3.3540779730540033,
+    "trips": 4,
+    "off_pct": 25.72062084257206,
+    "energy_wh": 12.039318561369381
+  },
+  {
+    "watches": "plate",
+    "limit_c": 49.0,
+    "sensor_tau_s": 0.0,
+    "hysteresis_c": 2.0,
+    "plate_peak_c": 49.55300963943403,
+    "mean_abs_error_c": 3.39169544576669,
+    "trips": 33,
+    "off_pct": 27.272727272727273,
+    "energy_wh": 11.732252361907886
+  },
+  {
+    "watches": "plate",
+    "limit_c": 49.0,
+    "sensor_tau_s": 30.0,
+    "hysteresis_c": 2.0,
+    "plate_peak_c": 53.638248348212336,
+    "mean_abs_error_c": 3.3865904679500747,
+    "trips": 8,
+    "off_pct": 30.82039911308204,
+    "energy_wh": 11.689630461015428
+  },
+  {
+    "watches": "plate",
+    "limit_c": 46.0,
+    "sensor_tau_s": 0.0,
+    "hysteresis_c": 2.0,
+    "plate_peak_c": 46.84328364653372,
+    "mean_abs_error_c": 4.962054140152377,
+    "trips": 42,
+    "off_pct": 40.354767184035474,
+    "energy_wh": 10.91242564289179
+  },
+  {
+    "watches": "plate",
+    "limit_c": 46.0,
+    "sensor_tau_s": 30.0,
+    "hysteresis_c": 2.0,
+    "plate_peak_c": 50.89628868109349,
+    "mean_abs_error_c": 4.868265030803076,
+    "trips": 9,
+    "off_pct": 42.350332594235034,
+    "energy_wh": 10.97009105602083
+  }
+]

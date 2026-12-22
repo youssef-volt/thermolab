@@ -980,6 +980,11 @@ def main():
     before = text.index(LAG_START)
     after = text.index(LAG_END, before) + len(LAG_END)
     text = text[:before] + lag_table(lag) + text[after:]
+    cutout = cutout_rows()
+    (ROOT / 'results/cutout.json').write_text(json.dumps(cutout, indent=2, allow_nan=False) + '\n')
+    before = text.index(CUTOUT_START)
+    after = text.index(CUTOUT_END, before) + len(CUTOUT_END)
+    text = text[:before] + cutout_table(cutout) + text[after:]
     before = text.index(GUARD_START)
     after = text.index(GUARD_END, before) + len(GUARD_END)
     text = text[:before] + guard_table(guard) + text[after:]
@@ -1019,6 +1024,58 @@ def main():
     after = text.index(PCTRL_END, before) + len(PCTRL_END)
     dest.write_text(text[:before] + proportion_control_table(prop_ctrl) + text[after:])
     print(f'Wrote {len(rows)} simulated trial records, two figures and the README tables.')
+
+
+CUTOUT_START = '<!-- cutout:start -->'
+CUTOUT_END = '<!-- cutout:end -->'
+
+#: (which reading the cutout watches, limit, sensor time constant, hysteresis)
+CUTOUT_CASES = (
+    ("probe", 52.0, 0.0, 2.0), ("probe", 52.0, 30.0, 2.0),
+    ("probe", 47.5, 0.0, 2.0), ("probe", 47.5, 30.0, 2.0),
+    ("plate", 49.0, 0.0, 2.0), ("plate", 49.0, 30.0, 2.0),
+    ("plate", 46.0, 0.0, 2.0), ("plate", 46.0, 30.0, 2.0),
+)
+
+
+def cutout_rows(scenario="nominal", seed=0):
+    """What a hard over-temperature cutout can and cannot protect, on the temperature it can see.
+
+    The Limits say this is not a safety design for a physical heater. The piece every real heater has
+    and no table here does is the thermostat: a switch that removes the element whatever the
+    controller wants. It watches one reading, and the question the table answers is which one - a real
+    probe is on the load, and the limit that matters is on the plate.
+    """
+    import thermal
+    rows = []
+    for watches, limit, tau, hyst in CUTOUT_CASES:
+        made = {}
+
+        def factory():
+            made['c'] = thermal.Cutout(thermal.MPC(), limit, hyst, 1 if watches == "probe" else 0)
+            return made['c']
+
+        trace = thermal.simulate(factory, scenario, seed, sensor_tau_s=tau)
+        m = thermal.metrics(trace)
+        c = made['c']
+        rows.append({"watches": watches, "limit_c": limit, "sensor_tau_s": tau,
+                     "hysteresis_c": hyst, "plate_peak_c": m["plate_peak_c"],
+                     "mean_abs_error_c": m["mean_abs_error_c"], "trips": c.trips,
+                     "off_pct": 100.0 * c.off_samples / float(len(trace)),
+                     "energy_wh": m["heater_wh"]})
+    return rows
+
+
+def cutout_table(rows):
+    out = [CUTOUT_START,
+           '| the cutout watches | limit (°C) | sensor time constant (s) | plate peak (°C) |'
+           ' mean error (°C) | trips | element off (%) | energy (Wh) |',
+           '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for r in rows:
+        out.append('| %s | %.1f | %g | %.2f | %.2f | %d | %.1f | %.1f |' % (
+            r["watches"], r["limit_c"], r["sensor_tau_s"], r["plate_peak_c"],
+            r["mean_abs_error_c"], r["trips"], r["off_pct"], r["energy_wh"]))
+    return '\n'.join([*out, CUTOUT_END])
 
 
 if __name__ == '__main__':

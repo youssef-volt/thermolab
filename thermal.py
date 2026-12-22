@@ -567,6 +567,43 @@ class TimeProportioned:
         return self.max_w / self.samples if self.period_s > 0 else 0.0
 
 
+class Cutout:
+    """Firmware's last line: cut the element when a sensed temperature passes a limit.
+
+    Every table in this repository is about control, and none of them is about the thing a real heater
+    has and a simulation does not: a thermostat that removes the power whatever the controller wants.
+    It is a switch with hysteresis, because a switch without one chatters - cut at the limit, on again
+    a sample later - so the two knobs are the limit and the band.
+
+    ``channel`` is which reading it watches: 0 is the plate, 1 is the load. A real probe is on the
+    load, so that is the default, and the point of the table it is measured in is that the plate is
+    what the limit is for and the probe is what the cutout can see.
+    """
+
+    def __init__(self, inner, limit_c=60.0, hysteresis_c=2.0, channel=1):
+        self.inner = inner
+        self.limit_c = float(limit_c)
+        self.hysteresis_c = float(hysteresis_c)
+        self.channel = int(channel)
+        self.tripped = False
+        self.trips = 0
+        self.off_samples = 0
+
+    def update(self, readings, target):
+        wanted = self.inner.update(readings, target)
+        sensed = float(readings[self.channel])
+        if self.tripped:
+            if sensed <= self.limit_c - self.hysteresis_c:
+                self.tripped = False
+        elif sensed >= self.limit_c:
+            self.tripped = True
+            self.trips += 1
+        if self.tripped:
+            self.off_samples += 1
+            return 0.0
+        return wanted
+
+
 class LeadCompensated:
     """A controller fed an estimate of the temperature the probe has not reached yet.
 

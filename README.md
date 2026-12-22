@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 82 tests over twelve classes and takes about two and a half minutes together, which is
+The suite is 87 tests over thirteen classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -873,6 +873,40 @@ compensator costs 1.7 times the chatter" is a statement about 0.15 K and would r
 0.6 K. MPC's chatter advantage, on the other hand, grows with the noise: 23% at 0.05 K and 63% at
 0.6 K, because a controller that looks ahead filters what it cannot predict.
 
+## The cutout, and the temperature it cannot see
+
+The Limits say this is not a safety design for a physical heater. The piece every real heater has and
+no table here does is the thermostat: a switch that removes the element whatever the controller wants,
+with a band so that it does not chatter. `thermal.Cutout` wraps any controller and does that, and the
+question it answers is not whether the switch works but what it can see - a real probe is on the load,
+and the limit that matters is on the plate.
+
+<!-- cutout:start -->
+| the cutout watches | limit (°C) | sensor time constant (s) | plate peak (°C) | mean error (°C) | trips | element off (%) | energy (Wh) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| probe | 52.0 | 0 | 51.49 | 2.34 | 0 | 0.0 | 12.3 |
+| probe | 52.0 | 30 | 55.39 | 2.60 | 0 | 0.0 | 12.4 |
+| probe | 47.5 | 0 | 51.49 | 2.34 | 0 | 0.0 | 12.3 |
+| probe | 47.5 | 30 | 55.39 | 3.35 | 4 | 25.7 | 12.0 |
+| plate | 49.0 | 0 | 49.55 | 3.39 | 33 | 27.3 | 11.7 |
+| plate | 49.0 | 30 | 53.64 | 3.39 | 8 | 30.8 | 11.7 |
+| plate | 46.0 | 0 | 46.84 | 4.96 | 42 | 40.4 | 10.9 |
+| plate | 46.0 | 30 | 50.90 | 4.87 | 9 | 42.4 | 11.0 |
+<!-- cutout:end -->
+
+Two rows are the whole finding. A cutout on the probe at 52 C never fires at all - the probe sits at
+the setpoint while the plate peaks at 55.39 C behind it - so the thermostat does nothing while the
+plate is 8 K past its own limit. Put the limit where the probe can reach it, at 47.5 C with a 30 s
+probe, and it fires four times, holds the element off for a quarter of the run, costs 1 K of mean
+error, and the plate still peaks at 55.39 C. A probe-driven cutout is either silent or harmful, and it
+is protection in neither case.
+
+What would protect is the plate's own temperature, and the last four rows price that: a cutout on the
+plate at 49 C holds the peak at 49.55 C with a fast sensor and 53.64 C with a 30 s one, at 3.4 K of
+mean error and about 30% of the run off. The limit holds to within a kelvin when the sensor is fast
+and misses by 4.6 K when it is not - the same lag that defeats the MPC's plate guard defeats the
+thermostat, because it is the same missing information.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set, and the
@@ -931,4 +965,9 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   probe is several kelvin behind. Given the lag instead (`guard_lead_s`), it does hold: 51.28 C under a
   52 C guard, at 21.6 W of heater chatter against 2.02 unguarded, or 52.35 C at 9.6 W with the
   derivative filtered. Half the true lag leaves 54.08 C and twice it holds 50.87 C at 19.7 W, so the
-  peak is a bound only when the lag the guard is told is the lag the probe has. This is not firmware or a safety design for a physical heater.
+  peak is a bound only when the lag the guard is told is the lag the probe has. A hard over-temperature cutout is modelled now (`thermal.Cutout`, the section above):
+  a switch on one reading with a band, priced against what it can see. On the probe it is either
+  silent - a 52 C limit never fires while the plate peaks at 55.39 C - or harmful, 47.5 C firing four
+  times and holding the element off for a quarter of the run while leaving the plate at the same
+  55.39 C. On the plate it holds: 49.55 C under a 49 C limit with a fast sensor, 53.64 C with a 30 s
+  one. This is still not firmware: no watchdog, no independent sensor, no fail-safe path.

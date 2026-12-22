@@ -683,6 +683,58 @@ class IterationTests(unittest.TestCase):
             self.assertIn(line, readme, line)
 
 
+class CutoutTests(unittest.TestCase):
+    """The thermostat: what it can see, and what that is worth against a plate limit."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.cutout_rows()
+
+    def test_a_probe_cutout_above_the_setpoint_never_fires(self):
+        probe = [r for r in self.rows if r["watches"] == "probe" and r["limit_c"] == 52.0]
+        for r in probe:
+            self.assertEqual(r["trips"], 0, r)
+            # it contributes nothing: the element is never held off, so the peak is the controller's
+            self.assertEqual(r["off_pct"], 0.0, r)
+        # and with a lagging probe the plate goes past the limit the cutout is watching
+        lagged = [r for r in self.rows if r["watches"] == "probe" and r["limit_c"] == 52.0
+                  and r["sensor_tau_s"] > 0][0]
+        self.assertGreater(lagged["plate_peak_c"], lagged["limit_c"], lagged)
+
+    def test_a_probe_cutout_the_probe_can_reach_costs_control_and_still_misses_the_plate(self):
+        lagged = [r for r in self.rows
+                  if r["watches"] == "probe" and r["limit_c"] == 47.5 and r["sensor_tau_s"] > 0][0]
+        silent = [r for r in self.rows if r["watches"] == "probe" and r["limit_c"] == 52.0
+                  and r["sensor_tau_s"] == lagged["sensor_tau_s"]][0]
+        self.assertGreater(lagged["trips"], 0, lagged)
+        self.assertGreater(lagged["off_pct"], 20.0, lagged)
+        self.assertGreater(lagged["mean_abs_error_c"], silent["mean_abs_error_c"], lagged)
+        self.assertAlmostEqual(lagged["plate_peak_c"], silent["plate_peak_c"], places=2)
+
+    def test_a_plate_cutout_holds_the_peak_to_the_limit_when_the_sensor_is_fast(self):
+        fast = [r for r in self.rows
+                if r["watches"] == "plate" and r["limit_c"] == 49.0 and r["sensor_tau_s"] == 0.0][0]
+        self.assertLess(fast["plate_peak_c"] - fast["limit_c"], 1.0, fast)
+
+    def test_the_cutout_has_hysteresis_and_does_not_chatter_at_every_sample(self):
+        import thermal
+        cut = thermal.Cutout(thermal.MPC(), limit_c=46.0, hysteresis_c=2.0, channel=0)
+        self.assertFalse(cut.tripped)
+        self.assertEqual(cut.update(np.array([50.0, 50.0]), 47.0), 0.0)
+        self.assertTrue(cut.tripped)
+        # inside the band it stays off, below the band it comes back
+        cut.update(np.array([45.5, 45.5]), 47.0)
+        self.assertTrue(cut.tripped)
+        cut.update(np.array([43.9, 43.9]), 47.0)
+        self.assertFalse(cut.tripped)
+
+    def test_the_readme_quotes_the_cutout_table(self):
+        text = (pathlib.Path(__file__).resolve().parent.parent / "README.md").read_text()
+        for line in bench.cutout_table(self.rows).splitlines():
+            if line.startswith("|"):
+                self.assertIn(line, text)
+
+
 class MinOnTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
