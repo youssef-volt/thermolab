@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 94 tests over fourteen classes and takes about two and a half minutes together, which is
+The suite is 97 tests over fifteen classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
