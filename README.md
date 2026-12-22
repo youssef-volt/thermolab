@@ -413,23 +413,37 @@ With the loops closed, the picture is different in the mean and the same in the 
 
 ```
 <!-- proportion-control:start -->
-| Window (s) | Controller | Mean absolute error (K) | Heater energy (Wh) | Load swing at setpoint (K) |
-| ---: | --- | ---: | ---: | ---: |
-| off | LQI | 2.524 | 12.30 | 0.17 |
-| off | MPC | 2.347 | 12.30 | 0.04 |
-| 4 | LQI | 2.638 | 12.36 | 0.13 |
-| 4 | MPC | 2.780 | 12.57 | 0.19 |
-| 10 | LQI | 2.499 | 12.30 | 0.41 |
-| 10 | MPC | 2.405 | 12.35 | 0.25 |
+| Window (s) | Controller | Mean absolute error (K) | Seed spread (K) | Heater energy (Wh) | Load swing at setpoint (K) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| off | PID | 2.565 | 2.550 to 2.586 | 12.33 | 0.14 |
+| off | LQI | 2.524 | 2.520 to 2.533 | 12.30 | 0.17 |
+| off | MPC | 2.347 | 2.344 to 2.349 | 12.30 | 0.04 |
+| 4 | PID | 2.718 | 2.708 to 2.725 | 12.49 | 0.19 |
+| 4 | LQI | 2.638 | 2.606 to 2.651 | 12.36 | 0.13 |
+| 4 | MPC | 2.780 | 2.776 to 2.784 | 12.57 | 0.19 |
+| 10 | PID | 2.470 | 2.425 to 2.487 | 12.34 | 0.40 |
+| 10 | LQI | 2.499 | 2.469 to 2.525 | 12.30 | 0.41 |
+| 10 | MPC | 2.405 | 2.399 to 2.416 | 12.35 | 0.25 |
 <!-- proportion-control:end -->
 ```
 
-Mean absolute error barely moves - MPC goes from 2.347 K to 2.405 K at a 10 s window, LQI is flat
-within its seed spread - because an integrator absorbs a duty cycle the way it absorbs any other
-periodic disturbance. What does not go away is the swing the loop is standing on: MPC's load swing at
-the setpoint goes from 0.04 K to 0.25 K, and LQI's from 0.17 K to 0.41 K. That is the number a
-thermostat specification is about, and it is set by the switching window and the plate's capacity, not
-by the controller.
+The means are the interesting part, and not for the reason the earlier version of this table said.
+With the continuous command MPC is the best of the three by 0.18 K over LQI (2.347 against 2.524) and
+0.22 K over PID, which is the ranking every table above reports. Put a 4 s window in front of the
+element and MPC is the **worst** of the three: 2.780 K against LQI's 2.638, a gap of 0.14 K with seed
+spreads that do not overlap (2.776 to 2.784 against 2.606 to 2.651), so it is a real move and not a
+seed. At a 10 s window the order changes again and PID edges LQI by 0.03 K, which is inside the
+spread on both sides and is not a finding.
+
+So the ranking this repository reports is a ranking of continuous commands. That is a real caveat on
+the headline, and it is the same size as the headline: the gap between MPC and LQI with a continuous
+command is 0.18 K, and a 4 s switch moves MPC by 0.43 K. An integrator absorbs a duty cycle in the
+mean - LQI is flat to within 0.03 K across all three windows - but a model-based law that plans
+against a smooth command is being handed a burst it did not plan for, and it pays for it in the mean
+and not only in the ripple. What does not go away for any of them is the swing the loop is standing
+on: MPC's load swing at the setpoint goes from 0.04 K to 0.25 K, and LQI's from 0.17 K to 0.41 K.
+That is the number a thermostat specification is about, and it is set by the switching window and the
+plate's capacity, not by the controller.
 
 ## What the plate radiates, and the fan it makes pointless sooner
 
@@ -832,7 +846,10 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   hold at 47 C is 73.3 W and the cell runs out of element at twice the convection rather than four
   times, because the fan scales only the convective half. The element is a switch in one section only: `TimeProportioned` prices a duty-cycled heater
   (a 10 s window resolves 38.0 or 57.0 W and nothing between, and swings the plate 1.75 K), and every
-  other table hands the plant the continuous command. The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
+  other table hands the plant the continuous command. That section now closes the loop on all three
+  controllers, and the ranking does not survive it: at a 4 s window MPC is 0.14 K worse than LQI,
+  outside both seed spreads, so the ranking the tables above report is a ranking of continuous
+  commands and the caveat is the size of the effect it qualifies (0.18 K against a 0.43 K move). The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
   the tables is a measurement, not a guaranteed bound. The approximation is priced in the section on the iteration count:
   three iterations of the projected gradient land within 0.01 C of a four-hundred-iteration
   solve, at a horizon of 45 and again at 90, because the QP's condition number is 14 and each

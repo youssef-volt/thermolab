@@ -499,11 +499,17 @@ def min_on_table(rows):
     return "\n".join([*lines, MINON_END])
 
 
-def proportion_control_rows(periods=(0.0, 4.0, 10.0), seeds=range(6), scenario="nominal"):
-    """The same switch with the loops closed: what a controller can and cannot do about a burst."""
+def proportion_control_rows(periods=(0.0, 4.0, 10.0), seeds=range(6), scenario="nominal",
+                            controllers=("PID", "LQI", "MPC")):
+    """The same switch with the loops closed: what a controller can and cannot do about a burst.
+
+    All three controllers, because the tables above are a ranking and a switch is the kind of thing
+    that moves one: the spread of the seeds is carried beside each mean so a gap between two
+    controllers can be read against the noise it has to clear, rather than taken on trust.
+    """
     rows = []
     for period in periods:
-        for name in ("LQI", "MPC"):
+        for name in controllers:
             maes, whs, ripples = [], [], []
             for seed in seeds:
                 run = simulate(name, scenario, seed, proportion_period_s=period)
@@ -514,21 +520,23 @@ def proportion_control_rows(periods=(0.0, 4.0, 10.0), seeds=range(6), scenario="
                 steady = (t >= 350) & (t <= 430)
                 ripples.append(float(np.max(load[steady]) - np.min(load[steady])))
             rows.append({"period_s": period, "controller": name,
-                         "mean_abs_error_c": mean(maes), "heater_wh": mean(whs),
-                         "load_ripple_k": mean(ripples)})
+                         "mean_abs_error_c": mean(maes), "mae_min": float(np.min(maes)),
+                         "mae_max": float(np.max(maes)),
+                         "heater_wh": mean(whs), "load_ripple_k": mean(ripples),
+                         "ripple_max": float(np.max(ripples)), "seeds": len(maes)})
     return rows
 
 
 def proportion_control_table(rows):
     lines = [PCTRL_START,
-             "| Window (s) | Controller | Mean absolute error (K) | Heater energy (Wh)"
+             "| Window (s) | Controller | Mean absolute error (K) | Seed spread (K) | Heater energy (Wh)"
              " | Load swing at setpoint (K) |",
-             "| ---: | --- | ---: | ---: | ---: |"]
+             "| ---: | --- | ---: | ---: | ---: | ---: |"]
     for r in rows:
-        lines.append("| %s | %s | %.3f | %.2f | %.2f |"
+        lines.append("| %s | %s | %.3f | %.3f to %.3f | %.2f | %.2f |"
                      % ("off" if r["period_s"] == 0 else "%.0f" % r["period_s"],
-                        r["controller"], r["mean_abs_error_c"], r["heater_wh"],
-                        r["load_ripple_k"]))
+                        r["controller"], r["mean_abs_error_c"], r["mae_min"], r["mae_max"],
+                        r["heater_wh"], r["load_ripple_k"]))
     return "\n".join([*lines, PCTRL_END])
 
 

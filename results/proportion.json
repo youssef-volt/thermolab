@@ -48,45 +48,102 @@
   "closed_loop": [
     {
       "period_s": 0.0,
+      "controller": "PID",
+      "mean_abs_error_c": 2.564737019576598,
+      "mae_min": 2.55009933969559,
+      "mae_max": 2.586465502452429,
+      "heater_wh": 12.326308669964973,
+      "load_ripple_k": 0.1380332496920301,
+      "ripple_max": 0.17840082492426745,
+      "seeds": 6
+    },
+    {
+      "period_s": 0.0,
       "controller": "LQI",
       "mean_abs_error_c": 2.5239641948310285,
+      "mae_min": 2.520092627818604,
+      "mae_max": 2.5329037204782536,
       "heater_wh": 12.299747237993536,
-      "load_ripple_k": 0.17418453911202647
+      "load_ripple_k": 0.17418453911202647,
+      "ripple_max": 0.2213790345826041,
+      "seeds": 6
     },
     {
       "period_s": 0.0,
       "controller": "MPC",
       "mean_abs_error_c": 2.3469890767945594,
+      "mae_min": 2.3436527601113553,
+      "mae_max": 2.349473662113896,
       "heater_wh": 12.30483038634205,
-      "load_ripple_k": 0.03849650943809143
+      "load_ripple_k": 0.03849650943809143,
+      "ripple_max": 0.06063841921589841,
+      "seeds": 6
+    },
+    {
+      "period_s": 4.0,
+      "controller": "PID",
+      "mean_abs_error_c": 2.717767315958743,
+      "mae_min": 2.708380621356916,
+      "mae_max": 2.7249652738802213,
+      "heater_wh": 12.49074074074074,
+      "load_ripple_k": 0.19449321502873573,
+      "ripple_max": 0.19449321502873573,
+      "seeds": 6
     },
     {
       "period_s": 4.0,
       "controller": "LQI",
       "mean_abs_error_c": 2.6382914895345904,
+      "mae_min": 2.6059793962879088,
+      "mae_max": 2.6513821513063562,
       "heater_wh": 12.358796296296296,
-      "load_ripple_k": 0.13442520488930873
+      "load_ripple_k": 0.13442520488930873,
+      "ripple_max": 0.13462398729402025,
+      "seeds": 6
     },
     {
       "period_s": 4.0,
       "controller": "MPC",
       "mean_abs_error_c": 2.780307530116881,
+      "mae_min": 2.77563623328537,
+      "mae_max": 2.7838489130131197,
       "heater_wh": 12.569907407407408,
-      "load_ripple_k": 0.19449321502873573
+      "load_ripple_k": 0.19449321502873573,
+      "ripple_max": 0.19449321502873573,
+      "seeds": 6
+    },
+    {
+      "period_s": 10.0,
+      "controller": "PID",
+      "mean_abs_error_c": 2.4700737754772546,
+      "mae_min": 2.4252707204124855,
+      "mae_max": 2.486708725008314,
+      "heater_wh": 12.341203703703703,
+      "load_ripple_k": 0.40166559299953164,
+      "ripple_max": 0.5436887891134958,
+      "seeds": 6
     },
     {
       "period_s": 10.0,
       "controller": "LQI",
       "mean_abs_error_c": 2.498987170446733,
+      "mae_min": 2.468519429624992,
+      "mae_max": 2.5248129667478434,
       "heater_wh": 12.297222222222222,
-      "load_ripple_k": 0.40625841116757516
+      "load_ripple_k": 0.40625841116757516,
+      "ripple_max": 0.5071782262479161,
+      "seeds": 6
     },
     {
       "period_s": 10.0,
       "controller": "MPC",
       "mean_abs_error_c": 2.4052494903628823,
+      "mae_min": 2.3989645291103514,
+      "mae_max": 2.4157994826056797,
       "heater_wh": 12.35,
-      "load_ripple_k": 0.24913670981487357
+      "load_ripple_k": 0.24913670981487357,
+      "ripple_max": 0.4429483555199596,
+      "seeds": 6
     }
   ]
 }

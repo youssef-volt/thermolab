@@ -283,6 +283,21 @@ class ProportionTest(unittest.TestCase):
             self.assertGreater(rows[(10.0, name)]["load_ripple_k"],
                                2.0 * rows[(0.0, name)]["load_ripple_k"])
 
+    def test_the_ranking_does_not_survive_a_four_second_window(self):
+        """The headline is a ranking of continuous commands, and a switch of the size a drive has moves it."""
+        rows = {(r["period_s"], r["controller"]): r for r in bench.proportion_control_rows()}
+        off = rows[(0.0, "MPC")]["mean_abs_error_c"] - rows[(0.0, "LQI")]["mean_abs_error_c"]
+        four = rows[(4.0, "MPC")]["mean_abs_error_c"] - rows[(4.0, "LQI")]["mean_abs_error_c"]
+        self.assertLess(off, -0.1)
+        self.assertGreater(four, 0.1)
+        self.assertGreater(rows[(4.0, "MPC")]["mae_min"], rows[(4.0, "LQI")]["mae_max"])
+
+    def test_the_seed_spread_brackets_every_mean_it_is_printed_beside(self):
+        for r in bench.proportion_control_rows():
+            self.assertLessEqual(r["mae_min"], r["mean_abs_error_c"] + 1e-12, r)
+            self.assertGreaterEqual(r["mae_max"], r["mean_abs_error_c"] - 1e-12, r)
+            self.assertEqual(r["seeds"], 6, r)
+
     def test_the_readme_quotes_both_proportion_tables(self):
         text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
         self.assertIn(bench.proportion_table(bench.proportion_rows()), text)
