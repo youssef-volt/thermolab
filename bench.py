@@ -130,7 +130,13 @@ def actuator_table(rows):
     return '\n'.join([*out, ALAG_END])
 
 
-GUARD_CASES = ((0.0, None), (0.0, 52.0), (30.0, None), (30.0, 52.0))
+#: (sensor tau, plate guard, guard lead, guard filter). A lead of zero is a guard on the probe itself;
+#: the rows with a lead give it the temperature the probe is heading for, which is the compensation the
+#: section on the guard says the repository did not have.
+GUARD_CASES = ((0.0, None, 0.0, 0.0), (0.0, 52.0, 0.0, 0.0),
+               (30.0, None, 0.0, 0.0), (30.0, 52.0, 0.0, 0.0),
+               (30.0, 52.0, 30.0, 0.0), (30.0, 52.0, 30.0, 5.0),
+               (30.0, 52.0, 15.0, 5.0), (30.0, 52.0, 60.0, 5.0))
 GUARD_START = '<!-- guard:start -->'
 GUARD_END = '<!-- guard:end -->'
 
@@ -247,31 +253,53 @@ def lead_markdown(rows):
 
 
 def guard_rows(seeds=range(6)):
-    """MPC with and without a plate-temperature guard, at a fast sensor and at a 30 s one."""
+    """MPC with and without a plate-temperature guard, on the probe and on the probe's own lead.
+
+    The last four rows are the compensation the section on the guard says was missing: the guard is
+    given ``T + tau dT/dt`` instead of ``T``, at the true lag and at half and twice it. A lead on a
+    noisy reading amplifies the noise by the lag it multiplies, so the filtered derivative is a row of
+    its own.
+    """
     from thermal import MPC
     rows = []
-    for tau, guard in GUARD_CASES:
-        ms = []
+    for tau, guard, lead, filt in GUARD_CASES:
+        ms, chats = [], []
         for seed in seeds:
-            run = simulate(lambda: MPC(plate_guard_c=guard), 'nominal', seed, sensor_tau_s=tau)
+            run = simulate(lambda: MPC(plate_guard_c=guard, guard_lead_s=lead, guard_filter_s=filt),
+                           'nominal', seed, sensor_tau_s=tau)
             ms.append(metrics(run))
-        rows.append({"sensor_tau_s": tau, "guard_c": guard,
+            watts = np.array([row[4] for row in run], dtype=float)
+            chats.append(float(np.sqrt((np.diff(watts) ** 2).mean())))
+        rows.append({"sensor_tau_s": tau, "guard_c": guard, "guard_lead_s": lead,
+                     "guard_filter_s": filt,
                      "plate_peak_c": mean(m["plate_peak_c"] for m in ms),
                      "overshoot_c": mean(m["initial_overshoot_c"] for m in ms),
                      "entry_s": mean(m["first_within_1c_s"] for m in ms),
-                     "energy_wh": mean(m["heater_wh"] for m in ms)})
+                     "energy_wh": mean(m["heater_wh"] for m in ms),
+                     "chatter_w": mean(chats)})
     return rows
+
+
+def guard_on(r):
+    """What the guard acts on, as the table says it."""
+    if not r["guard_lead_s"]:
+        return "the probe"
+    out = "probe + %g s dT/dt" % r["guard_lead_s"]
+    if r["guard_filter_s"]:
+        out += ", filtered %g s" % r["guard_filter_s"]
+    return out
 
 
 def guard_table(rows):
     out = [GUARD_START,
-           '| sensor time constant (s) | plate guard | plate peak (°C) | overshoot (°C) |'
-           ' entry (s) | energy (Wh) |',
-           '| ---: | --- | ---: | ---: | ---: | ---: |']
+           '| sensor time constant (s) | plate guard | the guard acts on | plate peak (°C) |'
+           ' overshoot (°C) | entry (s) | energy (Wh) | heater chatter (W) |',
+           '| ---: | --- | --- | ---: | ---: | ---: | ---: | ---: |']
     for r in rows:
-        out.append('| %g | %s | %.2f | %.2f | %.0f | %.1f |' % (
+        out.append('| %g | %s | %s | %.2f | %.2f | %.0f | %.1f | %.2f |' % (
             r["sensor_tau_s"], "none" if r["guard_c"] is None else "%.1f C" % r["guard_c"],
-            r["plate_peak_c"], r["overshoot_c"], r["entry_s"], r["energy_wh"]))
+            guard_on(r), r["plate_peak_c"], r["overshoot_c"], r["entry_s"], r["energy_wh"],
+            r["chatter_w"]))
     return '\n'.join([*out, GUARD_END])
 
 
@@ -901,7 +929,7 @@ def write_page(rows, guard, actuator, gradient, geometry, noise, plate, prop):
             md_to_html(table(rows)),
             "<h2>What the sensor's own lag costs</h2>", md_to_html(lag_table(lag_rows())),
             "<h2>The actuator's own delay</h2>", md_to_html(actuator_table(actuator)),
-            "<h2>A plate guard is not a bound</h2>", md_to_html(guard_table(guard)),
+            "<h2>A plate guard, and the lag it has to be told to be a bound</h2>", md_to_html(guard_table(guard)),
             "<h2>The plate's own gradient</h2>", md_to_html(gradient_table(gradient)),
             "<h2>Reading noise</h2>", md_to_html(noise_table(noise)),
             "<h2>The second sensor</h2>", md_to_html(plate_channel_table(plate)),

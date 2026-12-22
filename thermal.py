@@ -356,10 +356,21 @@ class MPC:
     ``plate_guard_c`` is the plate temperature the heater will not push past: the command is capped
     at the watts that would take the plate there in one step, using the plant's own energy balance.
     It is a one-step guard rather than a horizon constraint, which is what the section on it measures
-    - it is a bound the controller enforces, not a proof that the peak stays under it.
+    - it is a bound the controller enforces, not a proof that the peak stays under it. With a lagged
+    probe it acts on a temperature that is several kelvin behind the plate, which is what
+    ``guard_lead_s`` is for: the guard is then given the temperature the probe is heading for.
     """
-    def __init__(self, plant=NOMINAL, horizon=45, plate_guard_c=None, iterations=35):
+    def __init__(self, plant=NOMINAL, horizon=45, plate_guard_c=None, iterations=35,
+                 guard_lead_s=0.0, guard_filter_s=0.0):
         self.plate_guard_c = plate_guard_c
+        #: the guard acts on the probe's reading, or on what the probe is heading for. A first-order
+        #: lag has an exact inverse, so ``T + tau dT/dt`` is the temperature the probe will read in one
+        #: tau; ``guard_lead_s`` is that tau and ``guard_filter_s`` smooths the difference it rides on,
+        #: which is the same trade the lead compensator makes on the control path.
+        self.guard_lead_s = float(guard_lead_s)
+        self.guard_filter_s = float(guard_filter_s)
+        self._guard_prev = None
+        self._guard_rate = None
         #: projected-gradient iterations per solve. The solve is approximate and this is the knob
         #: that sets how approximate: the Limits said so and nothing priced it until the section on
         #: the iteration count, which sweeps it against a solve that is converged for practical
@@ -397,10 +408,35 @@ class MPC:
             self.last = min(self.last, self._guard(readings))
         return self.last
 
+    def _guard_readings(self, readings):
+        """What the guard acts on: the probe's reading, or the temperature it is heading for.
+
+        ``T_est = T_meas + tau dT/dt`` with the derivative a backward difference over one sample, or a
+        first-order filter of it when ``guard_filter_s`` is set - the reading noise is 0.15 K, and a
+        raw difference over one 1 s sample turns that into 0.15 K/s, which times a 30 s tau is 4.5 K of
+        estimate riding on noise. Both channels are estimated: they come from the same lagged sensor.
+        """
+        r = np.asarray(readings, dtype=float)
+        if self.guard_lead_s <= 0.0:
+            return r
+        if self._guard_prev is None:
+            self._guard_prev = r.copy()
+            self._guard_rate = np.zeros_like(r)
+        else:
+            raw = (r - self._guard_prev) / DT
+            if self.guard_filter_s > 0.0:
+                a = 1.0 - math.exp(-DT / self.guard_filter_s)
+                self._guard_rate = self._guard_rate + a * (raw - self._guard_rate)
+            else:
+                self._guard_rate = raw
+            self._guard_prev = r.copy()
+        return r + self.guard_lead_s * self._guard_rate
+
     def _guard(self, readings):
         """Watts that hold the plate at the guard temperature over one step, from its own balance."""
-        plate = readings[0] - AMBIENT
-        load = readings[1] - AMBIENT
+        seen = self._guard_readings(readings)
+        plate = seen[0] - AMBIENT
+        load = seen[1] - AMBIENT
         b = self.plant
         transfer = b.coupling_w_per_k * (plate - load)
         loss = b.plate_loss_w_per_k * plate

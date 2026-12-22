@@ -2,33 +2,89 @@
   {
     "sensor_tau_s": 0.0,
     "guard_c": null,
+    "guard_lead_s": 0.0,
+    "guard_filter_s": 0.0,
     "plate_peak_c": 51.48832424587972,
     "overshoot_c": 0.03162846476155442,
     "entry_s": 152.0,
-    "energy_wh": 12.30483038634205
+    "energy_wh": 12.30483038634205,
+    "chatter_w": 1.9501716505217523
   },
   {
     "sensor_tau_s": 0.0,
     "guard_c": 52.0,
+    "guard_lead_s": 0.0,
+    "guard_filter_s": 0.0,
     "plate_peak_c": 51.48832424587972,
     "overshoot_c": 0.03162846476155442,
     "entry_s": 152.0,
-    "energy_wh": 12.30483038634205
+    "energy_wh": 12.30483038634205,
+    "chatter_w": 1.9501716505217523
   },
   {
     "sensor_tau_s": 30.0,
     "guard_c": null,
+    "guard_lead_s": 0.0,
+    "guard_filter_s": 0.0,
     "plate_peak_c": 55.36669106018067,
     "overshoot_c": 2.536936967596978,
     "entry_s": 142.0,
-    "energy_wh": 12.36306780238397
+    "energy_wh": 12.36306780238397,
+    "chatter_w": 2.0178656426248733
   },
   {
     "sensor_tau_s": 30.0,
     "guard_c": 52.0,
+    "guard_lead_s": 0.0,
+    "guard_filter_s": 0.0,
     "plate_peak_c": 55.36669106018067,
     "overshoot_c": 1.943531440692934,
     "entry_s": 142.0,
-    "energy_wh": 12.343125521336317
+    "energy_wh": 12.343125521336317,
+    "chatter_w": 3.013733586298058
+  },
+  {
+    "sensor_tau_s": 30.0,
+    "guard_c": 52.0,
+    "guard_lead_s": 30.0,
+    "guard_filter_s": 0.0,
+    "plate_peak_c": 51.284796196647285,
+    "overshoot_c": 0.0,
+    "entry_s": 184.66666666666666,
+    "energy_wh": 11.954045174395707,
+    "chatter_w": 21.59486573653991
+  },
+  {
+    "sensor_tau_s": 30.0,
+    "guard_c": 52.0,
+    "guard_lead_s": 30.0,
+    "guard_filter_s": 5.0,
+    "plate_peak_c": 52.34993957545457,
+    "overshoot_c": 0.38616919104287933,
+    "entry_s": 154.33333333333334,
+    "energy_wh": 12.289448823152613,
+    "chatter_w": 9.582409392805022
+  },
+  {
+    "sensor_tau_s": 30.0,
+    "guard_c": 52.0,
+    "guard_lead_s": 15.0,
+    "guard_filter_s": 5.0,
+    "plate_peak_c": 54.078259347525915,
+    "overshoot_c": 0.9083603933888339,
+    "entry_s": 142.66666666666666,
+    "energy_wh": 12.329234099549732,
+    "chatter_w": 5.24466301345873
+  },
+  {
+    "sensor_tau_s": 30.0,
+    "guard_c": 52.0,
+    "guard_lead_s": 60.0,
+    "guard_filter_s": 5.0,
+    "plate_peak_c": 50.873310692225246,
+    "overshoot_c": 0.0,
+    "entry_s": 212.33333333333334,
+    "energy_wh": 12.052514233528017,
+    "chatter_w": 19.657385638384056
   }
 ]

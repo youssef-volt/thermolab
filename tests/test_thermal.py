@@ -168,6 +168,42 @@ class ThermalTest(unittest.TestCase):
             self.assertGreaterEqual(watts, 0.0)
             self.assertLessEqual(watts, MAX_W)
 
+    def _guard_run(self, **kw):
+        """One 30 s-sensor run of the MPC with whatever guard settings, and its chatter."""
+        from thermal import MPC
+        trace = simulate(lambda: MPC(**kw), 'nominal', 0, sensor_tau_s=30.0)
+        watts = np.array([row[4] for row in trace], dtype=float)
+        return metrics(trace), float(np.sqrt((np.diff(watts) ** 2).mean()))
+
+    def test_a_guard_given_the_lag_holds_the_peak_the_probe_alone_does_not(self):
+        """The section's claim: the peak is a bound once the guard is told the lag."""
+        on_probe, _ = self._guard_run(plate_guard_c=52.0)
+        with_lead, _ = self._guard_run(plate_guard_c=52.0, guard_lead_s=30.0)
+        self.assertGreater(on_probe["plate_peak_c"], 54.0)      # the probe guard leaves it there
+        self.assertLess(with_lead["plate_peak_c"], 52.0)        # the lead holds it under the guard
+        self.assertLess(with_lead["initial_overshoot_c"], on_probe["initial_overshoot_c"])
+
+    def test_the_lead_costs_chatter_and_the_filter_buys_some_of_it_back(self):
+        """A 30 s lead multiplies 0.15 K of reading noise by thirty, and the filter is the trade."""
+        _, probe_chatter = self._guard_run(plate_guard_c=52.0)
+        _, raw_chatter = self._guard_run(plate_guard_c=52.0, guard_lead_s=30.0)
+        filtered, filt_chatter = self._guard_run(plate_guard_c=52.0, guard_lead_s=30.0,
+                                                 guard_filter_s=5.0)
+        self.assertGreater(raw_chatter, 5.0 * probe_chatter)
+        self.assertLess(filt_chatter, 0.6 * raw_chatter)
+        # and the filtered lead no longer quite holds the guard: that is the price of the filter
+        self.assertGreater(filtered["plate_peak_c"], 52.0)
+
+    def test_a_guard_told_the_wrong_lag_is_a_rate_limiter_again(self):
+        """Half the lag leaves the peak most of the way back; twice the lag holds it and costs more."""
+        half, _ = self._guard_run(plate_guard_c=52.0, guard_lead_s=15.0, guard_filter_s=5.0)
+        double, double_chatter = self._guard_run(plate_guard_c=52.0, guard_lead_s=60.0,
+                                                 guard_filter_s=5.0)
+        _, probe_chatter = self._guard_run(plate_guard_c=52.0)
+        self.assertGreater(half["plate_peak_c"], 53.0)
+        self.assertLess(double["plate_peak_c"], 52.0)
+        self.assertGreater(double_chatter, 5.0 * probe_chatter)
+
     def test_the_readme_guard_table_is_what_bench_prints(self):
         text = Path(__file__).resolve().parent.parent.joinpath('README.md').read_text()
         self.assertIn(bench.guard_table(bench.guard_rows()), text)
