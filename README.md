@@ -29,6 +29,11 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
+The suite is 82 tests over twelve classes and takes about two and a half minutes together, which is
+longer than one command window; `unittest` is already granular, so a class at a time is the slice that
+fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
+claim as every class run one after another.
+
 The check that these are the numbers the current code produces: clone the repository, run the
 generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
 every number rather than replaying a saved file.
