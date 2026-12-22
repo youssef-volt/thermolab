@@ -347,6 +347,36 @@ class GeometryConductionTest(unittest.TestCase):
 
 
 
+    def test_the_cut_moves_the_load_error_by_more_than_a_kelvin(self):
+        import bench
+        rows = bench.cut_rows()
+        stable = [r for r in rows if r['load_error_k'] is not None]
+        for a, b in zip(stable, stable[1:]):
+            self.assertGreater(a['load_error_k'], b['load_error_k'], (a, b))
+        self.assertGreater(stable[0]['load_error_k'] - stable[-1]['load_error_k'], 1.5)
+        # the cut the geometry table uses is inside that range, not at an end of it
+        by = {r['core_fraction']: r for r in rows}
+        self.assertAlmostEqual(by[0.6]['load_error_k'], 1.2, delta=0.05)
+        self.assertLess(by[0.6]['load_error_k'], by[0.3]['load_error_k'])
+        self.assertGreater(by[0.6]['load_error_k'], by[0.7]['load_error_k'])
+
+    def test_the_split_stops_integrating_where_its_own_step_says_it_would(self):
+        import bench
+        rows = bench.cut_rows()
+        for r in rows:
+            self.assertEqual(r['step_gain'] < 1.0, r['load_error_k'] is not None, r)
+        first_bad = next(r for r in rows if r['load_error_k'] is None)
+        self.assertEqual(first_bad['core_fraction'], 0.8)
+        self.assertGreater(first_bad['step_gain'], 2.0)
+
+    def test_the_readme_quotes_the_cut_table(self):
+        import bench
+        readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                   'README.md')).read()
+        for line in bench.cut_table(bench.cut_rows()).splitlines():
+            self.assertIn(line, readme, line)
+
+
 class TestRadiation(unittest.TestCase):
     """The plate radiates, and the fan only buys the convective half."""
 
@@ -464,9 +494,6 @@ class RingConvergenceTest(unittest.TestCase):
                                    'README.md')).read()
         for line in bench.ring_convergence_markdown(self.rows).splitlines():
             self.assertIn(line, readme, line)
-
-if __name__ == '__main__':
-    unittest.main()
 
 class TestPlateChannel(unittest.TestCase):
     """The second sensor, priced: what it buys and what it does not."""
@@ -650,3 +677,7 @@ class MinOnTests(unittest.TestCase):
                                    'README.md')).read()
         for line in bench.min_on_table(self.rows).splitlines():
             self.assertIn(line, readme, line)
+
+
+if __name__ == '__main__':
+    unittest.main()

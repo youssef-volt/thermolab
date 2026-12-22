@@ -1,0 +1,86 @@
+[
+  {
+    "core_fraction": 0.3,
+    "core_to_edge_w_per_k": 6.262452392217279,
+    "cap_edge_j_per_k": 98.0,
+    "step_gain": 0.9904983972829027,
+    "power_w": 45.80000000000001,
+    "core_c": 53.12751879387739,
+    "edge_c": 48.47685773025407,
+    "load_c": 49.79242749453333,
+    "split_k": 4.650661063623325,
+    "load_error_k": 2.792427494533328
+  },
+  {
+    "core_fraction": 0.4,
+    "core_to_edge_w_per_k": 8.228635417051274,
+    "cap_edge_j_per_k": 84.0,
+    "step_gain": 0.9904797837169133,
+    "power_w": 45.80000000000001,
+    "core_c": 52.41156259396854,
+    "edge_c": 48.82553769774211,
+    "load_c": 49.15318088747185,
+    "split_k": 3.5860248962264336,
+    "load_error_k": 2.153180887471848
+  },
+  {
+    "core_fraction": 0.5,
+    "core_to_edge_w_per_k": 10.877664340385268,
+    "cap_edge_j_per_k": 70.0,
+    "step_gain": 0.9904554698370424,
+    "power_w": 45.80000000000001,
+    "core_c": 51.84310371077301,
+    "edge_c": 49.102384556441244,
+    "load_c": 48.64562831319012,
+    "split_k": 2.7407191543317637,
+    "load_error_k": 1.645628313190123
+  },
+  {
+    "core_fraction": 0.6,
+    "core_to_edge_w_per_k": 14.760070790946656,
+    "cap_edge_j_per_k": 56.0,
+    "step_gain": 0.9904231710150213,
+    "power_w": 45.80000000000001,
+    "core_c": 51.36985501773429,
+    "edge_c": 49.3328628160381,
+    "load_c": 48.2230848372627,
+    "split_k": 2.0369922016961866,
+    "load_error_k": 1.2230848372626966
+  },
+  {
+    "core_fraction": 0.7,
+    "core_to_edge_w_per_k": 21.13919830014932,
+    "cap_edge_j_per_k": 42.00000000000001,
+    "step_gain": 0.9903813313043807,
+    "power_w": 45.80000000000001,
+    "core_c": 50.963403892836084,
+    "edge_c": 49.53080979244957,
+    "load_c": 47.860182047175016,
+    "split_k": 1.4325941003865168,
+    "load_error_k": 0.8601820471750159
+  },
+  {
+    "core_fraction": 0.8,
+    "core_to_edge_w_per_k": 33.78911164678307,
+    "cap_edge_j_per_k": 27.999999999999993,
+    "step_gain": 2.097900663042498,
+    "power_w": 45.80000000000001,
+    "core_c": null,
+    "edge_c": null,
+    "load_c": null,
+    "split_k": null,
+    "load_error_k": null
+  },
+  {
+    "core_fraction": 0.9,
+    "core_to_edge_w_per_k": 71.5621247821354,
+    "cap_edge_j_per_k": 13.999999999999996,
+    "step_gain": 10.5085144011621,
+    "power_w": 45.80000000000001,
+    "core_c": null,
+    "edge_c": null,
+    "load_c": null,
+    "split_k": null,
+    "load_error_k": null
+  }
+]

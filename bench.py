@@ -368,6 +368,74 @@ def geometry_rows(setpoint_c=47.0):
     return rows
 
 
+CUT_START = '<!-- cut:start -->'
+CUT_END = '<!-- cut:end -->'
+#: where the plate is cut between the core and the rim, as a fraction of its area
+CUT_FRACTIONS = (0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
+
+
+def cut_rows(fractions=CUT_FRACTIONS, setpoint_c=47.0):
+    """Where the plate is cut, with the conductance derived at each cut instead of fixed at 0.6.
+
+    The geometry table above derives the core-to-edge conductance at one cut - 0.6 of the plate's
+    area, which is the split the rest of the repository assumes - and reports +1.2 K at the load.
+    But the cut is a choice, and the conductance follows it: ``24.6 k t`` is that formula at 0.6 and
+    at no other fraction. So the question the table above cannot answer is how much of that kelvin
+    is the plate and how much is where somebody put the boundary. Each row moves the cut, derives
+    the conductance there, and splits the capacitance to match.
+
+    A cut far enough out is not integrable by this model at its own fixed step: the rim's
+    capacitance shrinks while the conductance it carries grows, so the explicit Euler step diverges.
+    Those rows are reported as such rather than dropped, and the row carries the step gain of the
+    linearised plant - ``max |1 + DT * lambda|`` over the three states - so the row where it crosses
+    one is the row where the numbers stop existing rather than a row that was quietly left out.
+    """
+    eq, power = NOMINAL.equilibrium(setpoint_c)
+    lumped_load = eq[1] + AMBIENT
+    b = NOMINAL
+    rows = []
+    for f in fractions:
+        g = thermal.plate_conduction_w_per_k(thermal.ALUMINIUM_K_W_PER_MK, 0.003, f)
+        cap_core = b.plate_j_per_k * f
+        cap_edge = b.plate_j_per_k * (1.0 - f)
+        jac = np.array([
+            [-(g + b.coupling_w_per_k) / cap_core, g / cap_core, b.coupling_w_per_k / cap_core],
+            [g / cap_edge, -(g + b.plate_loss_w_per_k) / cap_edge, 0.0],
+            [b.coupling_w_per_k / b.load_j_per_k, 0.0,
+             -(b.coupling_w_per_k + b.load_loss_w_per_k) / b.load_j_per_k]])
+        gain = float(np.max(np.abs(1.0 + DT * np.linalg.eigvals(jac))))
+        with np.errstate(over='ignore', invalid='ignore'):
+            core, edge, load = GradientPlant(core_fraction=f, core_to_edge_w_per_k=g).settle(power)
+        ok = bool(np.isfinite([core, edge, load]).all())
+        rows.append({'core_fraction': f, 'core_to_edge_w_per_k': g,
+                     'cap_edge_j_per_k': cap_edge, 'step_gain': gain, 'power_w': power,
+                     'core_c': float(core) if ok else None,
+                     'edge_c': float(edge) if ok else None,
+                     'load_c': float(load) if ok else None,
+                     'split_k': float(core - edge) if ok else None,
+                     'load_error_k': float(load - lumped_load) if ok else None})
+    return rows
+
+
+def cut_table(rows):
+    out = [CUT_START,
+           '| core fraction of the plate | core to edge (W/K) | rim capacitance | step gain |'
+           ' core | edge | load | load error |',
+           '| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for r in rows:
+        if r['load_error_k'] is None:
+            out.append('| %.2f | %.1f | %.0f J/K | %.2f | not integrable | not integrable |'
+                       ' not integrable | - |' % (
+                           r['core_fraction'], r['core_to_edge_w_per_k'], r['cap_edge_j_per_k'],
+                           r['step_gain']))
+        else:
+            out.append('| %.2f | %.1f | %.0f J/K | %.2f | %.1f C | %.1f C | %.1f C | %+.2f K |' % (
+                r['core_fraction'], r['core_to_edge_w_per_k'], r['cap_edge_j_per_k'],
+                r['step_gain'], r['core_c'], r['edge_c'], r['load_c'], r['load_error_k']))
+    out.append(CUT_END)
+    return '\n'.join(out)
+
+
 def geometry_table(rows):
     out = [GEOM_START,
            '| plate | k (W/m K) | thickness | core to edge (W/K) | core | edge | load |'
@@ -858,6 +926,9 @@ def main():
         json.dumps(gradient, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/gradient_geometry.json').write_text(
         json.dumps(geometry, indent=2, allow_nan=False) + '\n')
+    cut = cut_rows()
+    (ROOT / 'results/gradient_cut.json').write_text(
+        json.dumps(cut, indent=2, allow_nan=False) + '\n')
     (ROOT / 'results/actuator.json').write_text(
         json.dumps(actuator, indent=2, allow_nan=False) + '\n')
     plate = plate_channel_rows()
@@ -893,6 +964,9 @@ def main():
     before = text.index(GEOM_START)
     after = text.index(GEOM_END, before) + len(GEOM_END)
     text = text[:before] + geometry_table(geometry) + text[after:]
+    before = text.index(CUT_START)
+    after = text.index(CUT_END, before) + len(CUT_END)
+    text = text[:before] + cut_table(cut) + text[after:]
     before = text.index(PLATE_START)
     after = text.index(PLATE_END, before) + len(PLATE_END)
     text = text[:before] + plate_channel_table(plate) + text[after:]

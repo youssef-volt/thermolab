@@ -225,6 +225,43 @@ for without saying so. The 6 W/K row is not a plate of this capacitance at all: 
 and 2 mm aluminium. The effect stays smaller than the sensor and actuator sections above, a kelvin or
 two against their tens, and it is now a kelvin with a reason.
 
+### Where the cut goes, and where the split stops being integrable
+
+The conductance above is derived at one cut - 0.6 of the plate's area, which is the split the rest of
+the repository assumes - and `24.6 k t` is that formula at 0.6 and at no other fraction. Move the
+boundary and the conductance moves with it while the capacitance split moves the other way, so the
++1.2 K is conditional on where somebody put the line. This table says on what: each row derives the
+conductance at its own cut, splits the capacitance to match, and settles at the same design power.
+
+<!-- cut:start -->
+| core fraction of the plate | core to edge (W/K) | rim capacitance | step gain | core | edge | load | load error |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.30 | 6.3 | 98 J/K | 0.99 | 53.1 C | 48.5 C | 49.8 C | +2.79 K |
+| 0.40 | 8.2 | 84 J/K | 0.99 | 52.4 C | 48.8 C | 49.2 C | +2.15 K |
+| 0.50 | 10.9 | 70 J/K | 0.99 | 51.8 C | 49.1 C | 48.6 C | +1.65 K |
+| 0.60 | 14.8 | 56 J/K | 0.99 | 51.4 C | 49.3 C | 48.2 C | +1.22 K |
+| 0.70 | 21.1 | 42 J/K | 0.99 | 51.0 C | 49.5 C | 47.9 C | +0.86 K |
+| 0.80 | 33.8 | 28 J/K | 2.10 | not integrable | not integrable | not integrable | - |
+| 0.90 | 71.6 | 14 J/K | 10.51 | not integrable | not integrable | not integrable | - |
+<!-- cut:end -->
+
+The direction is that a small core is the more pessimistic cut: +2.79 K at 0.30 against +0.86 K at
+0.70, so the geometry table's kelvin is one point on a curve worth about two kelvin across the range
+the model can integrate. That is the size of the thickness effect and larger than the difference
+between 2 mm and 5 mm aluminium, so where the boundary is put is worth as much as what the plate is
+made of - and nothing in this repository measures where the heater's core actually ends. The cut stays
+a choice; it is a priced one now, and 0.6 is the middle of the range rather than a corner of it. The
+trend is not an argument for cutting further out either: as the core takes the whole plate the split
+becomes the lumped model it was meant to improve on, and the error it reports goes to zero because the
+gradient it exists to hold has been given no room to exist.
+
+The last two rows are not a result, they are the model's own limit. The explicit step here is 2 s with
+no sub-steps - the ring model above has forty - so the step gain of the linearised plant,
+`max |1 + DT lambda|` over the three states, has to stay under one. It is 0.99 at every cut up to
+0.70 and 2.10 at 0.80, where the rim is 28 J/K and carries 33.8 W/K. That row is not integrable at
+all: the arithmetic overflows and the table says so instead of dropping the row. A thinner rim than
+that needs a smaller step, which is a change to the model and not a change to the answer.
+
 ## What the actuator's own delay costs
 
 The plant is told the watts the controller computed, and it takes them at once. A cartridge heater
@@ -826,7 +863,9 @@ be right is the one nobody measures. The model omits spatial temperature gradien
   split's conduction is derived rather than swept: `plate_conduction_w_per_k` gives it as
   `2 pi k t / ln(1/sqrt(core_fraction))` = `24.6 k t`, so the 140 J/K aluminium plate the tables assume
   is 14.8 W/K and the load error is +1.2 K, with 2 mm at +1.8 K, 5 mm at +0.7 K and the same plate in
-  steel at +4.6 K. Sensor lag and actuator lag are not in the model the
+  steel at +4.6 K, and the cut itself is a choice that is now priced: moving it from 0.30 to 0.70 of the
+  plate's area takes the load error from +2.79 K to +0.86 K, and past 0.80 the split's own fixed step
+  cannot integrate the model at all. Sensor lag and actuator lag are not in the model the
 tables above are computed with, but the sections above measure what each costs - a first-order sensor
 lag on both channels, and on the heater a first-order lag plus whole samples of dead time. The sensor
 lag can be compensated: `LeadCompensated` inverts it exactly and brings a 30 s probe back to the fast
