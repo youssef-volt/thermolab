@@ -1,6 +1,7 @@
 """Regenerate the simulated trials, figures, and measured README table."""
 import json
 import math
+import sys
 from pathlib import Path
 from dataclasses import replace
 from statistics import mean, stdev
@@ -278,6 +279,74 @@ def guard_rows(seeds=range(6)):
                      "energy_wh": mean(m["heater_wh"] for m in ms),
                      "chatter_w": mean(chats)})
     return rows
+
+
+LIMIT_START = '<!-- plate_limit:start -->'
+LIMIT_END = '<!-- plate_limit:end -->'
+
+#: the plate limit every row is held to, and the weights swept for the horizon constraint
+PLATE_LIMIT_C = 52.0
+
+LIMIT_CASES = (
+    ("no constraint, fast sensor", 0.0, {}),
+    ("no constraint, 30 s probe", 30.0, {}),
+    ("one-step guard, on the probe", 30.0, {"plate_guard_c": PLATE_LIMIT_C}),
+    ("one-step guard, on the probe + 30 s dT/dt", 30.0,
+     {"plate_guard_c": PLATE_LIMIT_C, "guard_lead_s": 30.0}),
+    ("horizon, weight 50, on the probe", 30.0,
+     {"plate_limit_c": PLATE_LIMIT_C, "plate_weight": 50.0}),
+    ("horizon, weight 5, on the probe + 30 s dT/dt", 30.0,
+     {"plate_limit_c": PLATE_LIMIT_C, "plate_weight": 5.0, "limit_lead_s": 30.0}),
+    ("horizon, weight 50, on the probe + 30 s dT/dt", 30.0,
+     {"plate_limit_c": PLATE_LIMIT_C, "plate_weight": 50.0, "limit_lead_s": 30.0}),
+    ("horizon, weight 50, on the probe + 30 s dT/dt, filtered 10 s", 30.0,
+     {"plate_limit_c": PLATE_LIMIT_C, "plate_weight": 50.0, "limit_lead_s": 30.0,
+      "limit_filter_s": 10.0}),
+    ("horizon, weight 50, fast sensor", 0.0,
+     {"plate_limit_c": PLATE_LIMIT_C, "plate_weight": 50.0}),
+)
+
+
+def plate_limit_rows(seeds=range(6)):
+    """A soft constraint on the plate temperature over the horizon, against the one-step guard.
+
+    The Limits say the MPC "constrains heater power, not plate temperature; the plate peak in the
+    tables is a measurement, not a guaranteed bound". The guard section put a one-step cap on the
+    command; this is the constraint the solve itself carries, every predicted step above the limit
+    penalised by its square. The rows are the two things a constraint like that depends on: the state
+    it starts from, and the weight. On a lagged probe with no lead the constraint never fires - the
+    plan believes the plate is where the probe says - which is the same blindness the one-step guard
+    has, and the reason the lead rows exist.
+    """
+    from thermal import MPC
+    rows = []
+    for label, tau, kwargs in LIMIT_CASES:
+        ms, chats = [], []
+        for seed in seeds:
+            run = simulate(lambda: MPC(**kwargs), 'nominal', seed, sensor_tau_s=tau)
+            ms.append(metrics(run))
+            watts = np.array([row[4] for row in run], dtype=float)
+            chats.append(float(np.sqrt((np.diff(watts) ** 2).mean())))
+        rows.append({"case": label, "sensor_tau_s": tau,
+                     "plate_peak_c": mean(m["plate_peak_c"] for m in ms),
+                     "overshoot_c": mean(m["initial_overshoot_c"] for m in ms),
+                     "entry_s": mean(m["first_within_1c_s"] for m in ms),
+                     "energy_wh": mean(m["heater_wh"] for m in ms),
+                     "chatter_w": mean(chats)})
+    return rows
+
+
+def plate_limit_table(rows):
+    out = [LIMIT_START,
+           '| constraint | sensor time constant (s) | plate peak (°C) | overshoot (°C) |'
+           ' entry (s) | energy (Wh) | heater chatter (W) |',
+           '| --- | ---: | ---: | ---: | ---: | ---: | ---: |']
+    for r in rows:
+        out.append('| %s | %g | %.2f | %.2f | %.0f | %.1f | %.2f |' % (
+            r["case"], r["sensor_tau_s"], r["plate_peak_c"], r["overshoot_c"], r["entry_s"],
+            r["energy_wh"], r["chatter_w"]))
+    out.append(LIMIT_END)
+    return "\n".join(out)
 
 
 def guard_on(r):
@@ -910,7 +979,7 @@ def md_to_html(md):
     return "".join(out)
 
 
-def write_page(rows, guard, actuator, gradient, geometry, noise, plate, prop):
+def write_page(rows, guard, actuator, gradient, geometry, noise, plate, prop, lag, limit):
     """The demo page: the same tables the README carries, as one file that opens from the repo."""
     import shutil
     docs = ROOT / "docs"
@@ -927,109 +996,55 @@ def write_page(rows, guard, actuator, gradient, geometry, noise, plate, prop):
             "<h2>The three controllers</h2>",
             "<img src='response.png' alt='simulated load temperature and heater power on common axes'>",
             md_to_html(table(rows)),
-            "<h2>What the sensor's own lag costs</h2>", md_to_html(lag_table(lag_rows())),
+            "<h2>What the sensor's own lag costs</h2>", md_to_html(lag_table(lag)),
             "<h2>The actuator's own delay</h2>", md_to_html(actuator_table(actuator)),
             "<h2>A plate guard, and the lag it has to be told to be a bound</h2>", md_to_html(guard_table(guard)),
+            "<h2>A constraint over the horizon, and the state it has to be told</h2>",
+            md_to_html(plate_limit_table(limit)),
             "<h2>The plate's own gradient</h2>", md_to_html(gradient_table(gradient)),
             "<h2>Reading noise</h2>", md_to_html(noise_table(noise)),
             "<h2>The second sensor</h2>", md_to_html(plate_channel_table(plate)),
-            "<h2>A duty-cycled heater</h2>", md_to_html(proportion_table(prop))]
+            "<h2>A duty-cycled heater</h2>", md_to_html(proportion_table(prop["open_loop"]))]
     (docs / "index.html").write_text("\n".join(html) + "\n")
     shutil.copyfile(ROOT / "figures/response.png", docs / "response.png")
 
 
-def main():
+def replace_block(text, start, end, body):
+    """Put ``body`` where the marker pair says, leaving every other byte of the file alone."""
+    before = text.index(start)
+    after = text.index(end, before) + len(end)
+    return text[:before] + body + text[after:]
+
+
+def build_page():
+    """The page and its figures, from the results files the sections above left behind.
+
+    The page carries the same tables as the README, so it is built from the committed artifacts rather
+    than by re-running every sweep: one window, and a page that cannot disagree with the results files
+    it is built from.
+    """
     rows, demo = measure()
-    lag = lag_rows()
-    actuator = actuator_rows()
-    gradient = gradient_rows()
-    ring_rows = ring_convergence_rows()
-    geometry = geometry_rows()
-    guard = guard_rows()
-    (ROOT / 'results').mkdir(exist_ok=True)
-    (ROOT / 'figures').mkdir(exist_ok=True)
-    (ROOT / 'results/bench.json').write_text(json.dumps(rows, indent=2, allow_nan=False) + '\n')
-    (ROOT / 'results/guard.json').write_text(json.dumps(guard, indent=2, allow_nan=False) + '\n')
-    (ROOT / 'results/gradient.json').write_text(
-        json.dumps(gradient, indent=2, allow_nan=False) + '\n')
-    (ROOT / 'results/gradient_geometry.json').write_text(
-        json.dumps(geometry, indent=2, allow_nan=False) + '\n')
-    cut = cut_rows()
-    (ROOT / 'results/gradient_cut.json').write_text(
-        json.dumps(cut, indent=2, allow_nan=False) + '\n')
-    (ROOT / 'results/actuator.json').write_text(
-        json.dumps(actuator, indent=2, allow_nan=False) + '\n')
-    plate = plate_channel_rows()
-    (ROOT / 'results/plate_channel.json').write_text(
-        json.dumps(plate, indent=2, allow_nan=False) + '\n')
-    noise = noise_rows()
-    (ROOT / 'results/noise.json').write_text(
-        json.dumps(noise, indent=2, allow_nan=False) + '\n')
-    prop = proportion_rows()
-    prop_ctrl = proportion_control_rows()
-    (ROOT / 'results/proportion.json').write_text(
-        json.dumps({'open_loop': prop, 'closed_loop': prop_ctrl}, indent=2, allow_nan=False) + '\n')
     plots(demo)
     animate(demo)
-    write_page(rows, guard, actuator, gradient, geometry, noise, plate, prop)
-    dest = ROOT / 'README.md'
-    text = dest.read_text()
-    before = text.index(START)
-    after = text.index(END, before) + len(END)
-    text = text[:before] + table(rows) + text[after:]
-    before = text.index(LAG_START)
-    after = text.index(LAG_END, before) + len(LAG_END)
-    text = text[:before] + lag_table(lag) + text[after:]
-    cutout = cutout_rows()
-    (ROOT / 'results/cutout.json').write_text(json.dumps(cutout, indent=2, allow_nan=False) + '\n')
-    before = text.index(CUTOUT_START)
-    after = text.index(CUTOUT_END, before) + len(CUTOUT_END)
-    text = text[:before] + cutout_table(cutout) + text[after:]
-    before = text.index(GUARD_START)
-    after = text.index(GUARD_END, before) + len(GUARD_END)
-    text = text[:before] + guard_table(guard) + text[after:]
-    before = text.index(GRAD_START)
-    after = text.index(GRAD_END, before) + len(GRAD_END)
-    text = text[:before] + gradient_table(gradient) + text[after:]
-    before = text.index(RING_START)
-    after = text.index(RING_END, before) + len(RING_END)
-    text = text[:before] + ring_convergence_markdown(ring_rows) + text[after:]
-    before = text.index(GEOM_START)
-    after = text.index(GEOM_END, before) + len(GEOM_END)
-    text = text[:before] + geometry_table(geometry) + text[after:]
-    before = text.index(CUT_START)
-    after = text.index(CUT_END, before) + len(CUT_END)
-    text = text[:before] + cut_table(cut) + text[after:]
-    before = text.index(PLATE_START)
-    after = text.index(PLATE_END, before) + len(PLATE_END)
-    text = text[:before] + plate_channel_table(plate) + text[after:]
-    before = text.index(ALAG_START)
-    after = text.index(ALAG_END, before) + len(ALAG_END)
-    text = text[:before] + actuator_table(actuator) + text[after:]
-    before = text.index(PROP_START)
-    after = text.index(PROP_END, before) + len(PROP_END)
-    text = text[:before] + proportion_table(prop) + text[after:]
-    before = text.index(NOISE_START)
-    after = text.index(NOISE_END, before) + len(NOISE_END)
-    text = text[:before] + noise_table(noise) + text[after:]
-    conv = convection_rows()
-    before = text.index(CONV_START)
-    after = text.index(CONV_END, before) + len(CONV_END)
-    text = text[:before] + convection_table(conv) + text[after:]
-    hor = horizon_rows()
-    before = text.index(HORIZON_START)
-    after = text.index(HORIZON_END, before) + len(HORIZON_END)
-    text = text[:before] + horizon_table(hor) + text[after:]
-    iters = iteration_rows()
-    (ROOT / 'results/iterations.json').write_text(
-        json.dumps(iters, indent=2, allow_nan=False) + '\n')
-    before = text.index(ITER_START)
-    after = text.index(ITER_END, before) + len(ITER_END)
-    text = text[:before] + iteration_table(iters) + text[after:]
-    before = text.index(PCTRL_START)
-    after = text.index(PCTRL_END, before) + len(PCTRL_END)
-    dest.write_text(text[:before] + proportion_control_table(prop_ctrl) + text[after:])
-    print(f'Wrote {len(rows)} simulated trial records, two figures and the README tables.')
+    load = lambda name: json.loads((ROOT / 'results' / name).read_text())
+    write_page(rows, load('guard.json'), load('actuator.json'), load('gradient.json'),
+               load('gradient_geometry.json'), load('noise.json'), load('plate_channel.json'),
+               load('proportion.json'), load('lag.json'), load('plate_limit.json'))
+    print('page: docs/index.html and both figures rebuilt from results/')
+
+
+def main(argv):
+    if '--only' in argv:
+        name = argv[argv.index('--only') + 1]
+        if name == 'page':
+            build_page()
+            return
+        build_section(name)
+        return
+    for section, _c, _t, _s, _e, _j in SECTIONS:
+        build_section(section)
+    build_page()
+    print('Wrote the README tables, the results files, two figures and the page.')
 
 
 CUTOUT_START = '<!-- cutout:start -->'
@@ -1125,5 +1140,72 @@ def iteration_table(rows):
     return "\n".join(lines)
 
 
+def proportion_both():
+    """The duty-cycled heater's open-loop rows and the closed-loop rows that go with them."""
+    return {"open_loop": proportion_rows(), "closed_loop": proportion_control_rows()}
+
+
+def measure_rows():
+    """The three-controller comparison, which is the table the rest of the file is scored against."""
+    return measure()[0]
+
+
+#: Every section the generator can write: the name ``--only`` takes, the function that computes it,
+#: the function that prints its table, the marker pair it owns in the README, and the file under
+#: results/ it leaves behind. Functions are named rather than referenced because the ones below this
+#: point are defined further down the file, and the whole run is about two and a half minutes - longer
+#: than one command window - so a section at a time is how it gets verified: same rows, same table
+#: function, same block, one section per window.
+SECTIONS = (
+    ("main", "measure_rows", "table", START, END, "bench.json"),
+    ("lag", "lag_rows", "lag_table", LAG_START, LAG_END, "lag.json"),
+    ("actuator", "actuator_rows", "actuator_table", ALAG_START, ALAG_END, "actuator.json"),
+    ("gradient", "gradient_rows", "gradient_table", GRAD_START, GRAD_END, "gradient.json"),
+    ("rings", "ring_convergence_rows", "ring_convergence_markdown", RING_START, RING_END, "rings.json"),
+    ("geometry", "geometry_rows", "geometry_table", GEOM_START, GEOM_END, "gradient_geometry.json"),
+    ("cut", "cut_rows", "cut_table", CUT_START, CUT_END, "gradient_cut.json"),
+    ("guard", "guard_rows", "guard_table", GUARD_START, GUARD_END, "guard.json"),
+    ("plate_limit", "plate_limit_rows", "plate_limit_table", LIMIT_START, LIMIT_END,
+     "plate_limit.json"),
+    ("plate_channel", "plate_channel_rows", "plate_channel_table", PLATE_START, PLATE_END,
+     "plate_channel.json"),
+    ("noise", "noise_rows", "noise_table", NOISE_START, NOISE_END, "noise.json"),
+    ("proportion", "proportion_both", "proportion_table", PROP_START, PROP_END, "proportion.json"),
+    ("proportion_control", "proportion_both", "proportion_control_table", PCTRL_START, PCTRL_END,
+     "proportion.json"),
+    ("min_on", "min_on_rows", "min_on_table", MINON_START, MINON_END, "min_on.json"),
+    ("cutout", "cutout_rows", "cutout_table", CUTOUT_START, CUTOUT_END, "cutout.json"),
+    ("convection", "convection_rows", "convection_table", CONV_START, CONV_END, "convection.json"),
+    ("horizon", "horizon_rows", "horizon_table", HORIZON_START, HORIZON_END, "horizon.json"),
+    ("iterations", "iteration_rows", "iteration_table", ITER_START, ITER_END, "iterations.json"),
+)
+
+#: the sections whose rows are a dict of two tables, and which half of it the section prints
+_SPLIT_SECTIONS = {"proportion": "open_loop", "proportion_control": "closed_loop"}
+
+
+def _call(name):
+    return globals()[name]()
+
+
+def build_section(name):
+    """One section, in one command window: its rows, its results file, its block in the README."""
+    for section, compute, table_fn, start, end, json_name in SECTIONS:
+        if section != name:
+            continue
+        rows = _call(compute)
+        printed = rows[_SPLIT_SECTIONS[section]] if section in _SPLIT_SECTIONS else rows
+        (ROOT / 'results').mkdir(exist_ok=True)
+        (ROOT / 'results' / json_name).write_text(
+            json.dumps(rows, indent=2, allow_nan=False) + '\n')
+        dest = ROOT / 'README.md'
+        dest.write_text(replace_block(dest.read_text(), start, end, globals()[table_fn](printed)))
+        print('section %s: %d rows, results/%s and the README block rewritten'
+              % (section, len(printed), json_name))
+        return
+    raise SystemExit('unknown section %r; the sections are %s'
+                     % (name, ', '.join(s[0] for s in SECTIONS)))
+
+
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

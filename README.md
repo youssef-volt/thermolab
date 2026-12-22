@@ -29,10 +29,23 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 89 tests over thirteen classes and takes about two and a half minutes together, which is
+The suite is 94 tests over fourteen classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
+
+`bench.py` is longer than one window too, so it takes a section at a time:
+
+```sh
+python bench.py --only plate_limit   # one section: its rows, its results file, its README block
+python bench.py --only page          # the page and both figures, from the committed results
+python bench.py                      # everything, for anyone with a longer budget
+```
+
+A section name is the first column of the list below; the last two are `page`, which rebuilds
+`docs/index.html` and the figures from `results/`, and nothing else. Every section the generator can
+write has a block in this file, and a test checks that: a section that silently writes nothing cannot
+pass.
 
 The check that these are the numbers the current code produces: clone the repository, run the
 generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
@@ -168,6 +181,53 @@ So the Limits entry changes: the peak is a bound when the sensor is fast, and wi
 bound only if the guard is given the lag, at four to ten times the heater chatter, and only if the lag
 it is given is the lag the probe has. A guard that is told the wrong lag is the rate limiter it was
 before, with more chatter.
+
+## A constraint over the horizon, and the state it has to be told
+
+The guard above is one step: it caps the command at the watts that would reach the guard temperature by
+the next sample. `MPC(plate_limit_c=..., plate_weight=...)` is the constraint the solve itself carries -
+every predicted step of the horizon that lands above the limit is penalised by its square, and the
+penalty is added to the gradient the projected-gradient solve already uses. It is soft, because the
+projection is a box on the heater and a hard state constraint would need a projection onto a polyhedron
+this solver does not have. What it buys is that the plan sees the peak coming rather than only the next
+step.
+
+<!-- plate_limit:start -->
+| constraint | sensor time constant (s) | plate peak (°C) | overshoot (°C) | entry (s) | energy (Wh) | heater chatter (W) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| no constraint, fast sensor | 0 | 51.49 | 0.03 | 152 | 12.3 | 1.95 |
+| no constraint, 30 s probe | 30 | 55.37 | 2.54 | 142 | 12.4 | 2.02 |
+| one-step guard, on the probe | 30 | 55.37 | 1.94 | 142 | 12.3 | 3.01 |
+| one-step guard, on the probe + 30 s dT/dt | 30 | 51.28 | 0.00 | 185 | 12.0 | 21.59 |
+| horizon, weight 50, on the probe | 30 | 55.37 | 2.42 | 142 | 12.4 | 2.04 |
+| horizon, weight 5, on the probe + 30 s dT/dt | 30 | 54.42 | 1.80 | 142 | 12.3 | 2.86 |
+| horizon, weight 50, on the probe + 30 s dT/dt | 30 | 52.39 | 0.34 | 149 | 12.2 | 9.43 |
+| horizon, weight 50, on the probe + 30 s dT/dt, filtered 10 s | 30 | 52.30 | 0.89 | 148 | 12.3 | 2.61 |
+| horizon, weight 50, fast sensor | 0 | 51.49 | 0.03 | 152 | 12.3 | 1.95 |
+<!-- plate_limit:end -->
+
+The first two rows are the baselines and the third is the guard the section above prices: a 30 s probe
+lets the plate reach 55.37 C, and a one-step guard at 52 C leaves it there. The fifth row is the
+constraint with no lead, and it is the point of the table: the peak does not move at all. A horizon
+constraint starting from a lagged reading is exactly as blind as a one-step guard starting from one,
+because the plan believes the plate is where the probe says it is, and its own prediction never crosses
+52 C. More weight does not help - it is not a tuning failure, the constraint is firing on a trajectory
+that is wrong.
+
+Given the lag, it holds. At weight 50 the peak falls to 52.39 C, 0.39 K over the limit because the
+constraint is soft, and the heater chatter is 9.43 W against the one-step guard's 21.59 W for a peak of
+51.28 C: the same job for less than half the chatter, because the plan starts backing off before the
+plate is at the limit instead of clipping the command once it is. Weight 5 is not enough - 54.42 C - so
+the weight is a real knob and not a formality.
+
+Filtering the lead's derivative over 10 s is the best row in the table: 52.30 C and 2.61 W of chatter,
+which is 1.3 times the unguarded controller's 2.02 W. The filter that costs the one-step guard 0.35 K
+of bound costs this constraint 0.3 K and a third of its chatter, because a constraint that sees the
+whole horizon can act early and gently where a one-step cap has to act late and hard.
+
+The last row is the control: with a fast sensor the plate peak is 51.49 C, already under the limit, and
+the constraint changes nothing at all - same peak, same chatter, same energy. A constraint that costs
+something when there is nothing to constrain would be a bug, not a trade.
 
 ## What the plate's own gradient costs
 
@@ -951,8 +1011,13 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   other table hands the plant the continuous command. That section now closes the loop on all three
   controllers, and the ranking does not survive it: at a 4 s window MPC is 0.14 K worse than LQI,
   outside both seed spreads, so the ranking the tables above report is a ranking of continuous
-  commands and the caveat is the size of the effect it qualifies (0.18 K against a 0.43 K move). The MPC solve is approximate and constrains heater power, not plate temperature; the plate peak in
-  the tables is a measurement, not a guaranteed bound. The approximation is priced in the section on the iteration count:
+  commands and the caveat is the size of the effect it qualifies (0.18 K against a 0.43 K move). The MPC solve is approximate and the tables above constrain heater power, not plate temperature; the
+  plate peak in those tables is a measurement, not a guaranteed bound. `MPC(plate_limit_c=...)` is a
+  soft constraint on the plate over the whole horizon, and the section on it prices what it is worth:
+  with no lead it is exactly as blind as the one-step guard - the peak stays at 55.37 C at any weight -
+  and with the lead it holds 52.39 C at 9.43 W of chatter against the guard's 51.28 C at 21.59, or
+  52.30 C at 2.61 W with the derivative filtered over 10 s. It is soft, so the peak is 0.3 K over the
+  limit rather than under it, and the weight is a knob that has to be set: at 5 it is not enough. The approximation is priced in the section on the iteration count:
   three iterations of the projected gradient land within 0.01 C of a four-hundred-iteration
   solve, at a horizon of 45 and again at 90, because the QP's condition number is 14 and each
   solve starts from the previous plan shifted by one sample. The horizon that law runs at is 45 steps, which the section above shows is on the plateau

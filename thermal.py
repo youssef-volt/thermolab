@@ -361,8 +361,25 @@ class MPC:
     ``guard_lead_s`` is for: the guard is then given the temperature the probe is heading for.
     """
     def __init__(self, plant=NOMINAL, horizon=45, plate_guard_c=None, iterations=35,
-                 guard_lead_s=0.0, guard_filter_s=0.0):
+                 guard_lead_s=0.0, guard_filter_s=0.0, plate_limit_c=None, plate_weight=0.0,
+                 limit_lead_s=0.0, limit_filter_s=0.0):
         self.plate_guard_c = plate_guard_c
+        #: a soft constraint on the plate temperature over the whole horizon, rather than the one-step
+        #: cap above: every predicted step that lands above ``plate_limit_c`` is penalised by
+        #: ``plate_weight`` times its square, and the penalty is added to the gradient the projected
+        #: gradient solve already uses. It is soft because the projection is a box on the heater, and a
+        #: hard state constraint would need a projection onto a polyhedron that this solver does not
+        #: have. What it buys is that the plan sees the peak coming instead of only the next step.
+        self.plate_limit_c = plate_limit_c
+        self.plate_weight = float(plate_weight)
+        #: the lag the constraint's own state estimate is told about. The constraint is only as good as
+        #: the state it starts from, and a lagged probe gives it a state several kelvin cold - the same
+        #: blindness the one-step guard has, for the same reason. This is the same lead the guard takes,
+        #: on a separate estimate so the two can be priced apart.
+        self.limit_lead_s = float(limit_lead_s)
+        self.limit_filter_s = float(limit_filter_s)
+        self._limit_prev = None
+        self._limit_rate = None
         #: the guard acts on the probe's reading, or on what the probe is heading for. A first-order
         #: lag has an exact inverse, so ``T + tau dT/dt`` is the temperature the probe will read in one
         #: tau; ``guard_lead_s`` is that tau and ``guard_filter_s`` smooths the difference it rides on,
@@ -388,6 +405,8 @@ class MPC:
         d = np.eye(horizon) - np.eye(horizon, k=-1)
         self.slew = 0.18 * d.T @ d
         self.h = self.g.T @ (self.weights[:, None] * self.g) + 0.05 * np.eye(horizon) + self.slew
+        #: the plate rows of the free and forced responses, for the horizon constraint
+        self.g_plate = self.g[0::2, :]
         self.inv_lip = 1.0 / np.linalg.eigvalsh(self.h)[-1]
         self.u = np.zeros(horizon)
         self.last = 0.0
@@ -397,10 +416,35 @@ class MPC:
         e = self.f @ (readings - AMBIENT) - np.tile(target_state, self.horizon)
         c = self.g.T @ (self.weights * e) - 0.05 * feed
         c[0] -= 0.18 * self.last
+        #: the plate temperature the plan predicts with no further heat, which the constraint adds to.
+        #: The state it starts from is the reading, or the temperature the reading is heading for when
+        #: the constraint is told the lag - the derivative is a backward difference or a filter of it,
+        #: exactly as the guard's is, and for the same reason: a raw difference over one 1 s sample
+        #: turns 0.15 K of reading noise into 4.5 K of estimate at a 30 s tau.
+        state = np.asarray(readings, dtype=float) - AMBIENT
+        if self.limit_lead_s > 0.0:
+            if self._limit_prev is None:
+                self._limit_prev = state.copy()
+                self._limit_rate = np.zeros_like(state)
+            else:
+                raw = (state - self._limit_prev) / DT
+                if self.limit_filter_s > 0.0:
+                    a = 1.0 - math.exp(-DT / self.limit_filter_s)
+                    self._limit_rate = self._limit_rate + a * (raw - self._limit_rate)
+                else:
+                    self._limit_rate = raw
+                self._limit_prev = state.copy()
+            state = state + self.limit_lead_s * self._limit_rate
+        free_plate = (self.f @ state)[0::2]
         z = self.u.copy()
         for i in range(1, self.iterations + 1):
             prev = self.u
-            self.u = np.clip(z - self.inv_lip * (self.h @ z + c), 0, MAX_W)
+            grad = self.h @ z + c
+            if self.plate_limit_c is not None and self.plate_weight:
+                over = np.maximum(0.0, AMBIENT + free_plate + self.g_plate @ z
+                                  - self.plate_limit_c)
+                grad = grad + self.plate_weight * (self.g_plate.T @ over)
+            self.u = np.clip(z - self.inv_lip * grad, 0, MAX_W)
             z = self.u + (i - 1) / (i + 2) * (self.u - prev)
         self.last = float(self.u[0])
         self.u = np.r_[self.u[1:], self.u[-1]]

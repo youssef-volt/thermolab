@@ -1,0 +1,98 @@
+[
+  {
+    "exponent": 1.0,
+    "controller": "PID",
+    "mae_c": 2.7198215964302883,
+    "overshoot_c": 0.5886015072378376,
+    "plate_peak_c": 52.937610665037006,
+    "energy_wh": 12.920256431146132
+  },
+  {
+    "exponent": 1.0,
+    "controller": "LQI",
+    "mae_c": 2.719486624289442,
+    "overshoot_c": 0.9706585121918027,
+    "plate_peak_c": 53.769439068359574,
+    "energy_wh": 12.928332115030319
+  },
+  {
+    "exponent": 1.0,
+    "controller": "MPC",
+    "mae_c": 2.5252612016197062,
+    "overshoot_c": 0.03162846476155442,
+    "plate_peak_c": 51.7828380334105,
+    "energy_wh": 12.817801077503649
+  },
+  {
+    "exponent": 1.15,
+    "controller": "PID",
+    "mae_c": 2.68192242098684,
+    "overshoot_c": 0.5893275633993132,
+    "plate_peak_c": 52.82971482445888,
+    "energy_wh": 12.835135574005518
+  },
+  {
+    "exponent": 1.15,
+    "controller": "LQI",
+    "mae_c": 2.6741068858031354,
+    "overshoot_c": 0.958028122235825,
+    "plate_peak_c": 53.64898238744734,
+    "energy_wh": 12.835638864900845
+  },
+  {
+    "exponent": 1.15,
+    "controller": "MPC",
+    "mae_c": 2.5035992226357164,
+    "overshoot_c": 0.0642802219943744,
+    "plate_peak_c": 51.7356565471666,
+    "energy_wh": 12.72415063688205
+  },
+  {
+    "exponent": 1.25,
+    "controller": "PID",
+    "mae_c": 2.6653158520634137,
+    "overshoot_c": 0.5968258990812091,
+    "plate_peak_c": 52.764622818555026,
+    "energy_wh": 12.783257071370963
+  },
+  {
+    "exponent": 1.25,
+    "controller": "LQI",
+    "mae_c": 2.647761907123816,
+    "overshoot_c": 0.9389568396147882,
+    "plate_peak_c": 53.57049885411964,
+    "energy_wh": 12.775628574139137
+  },
+  {
+    "exponent": 1.25,
+    "controller": "MPC",
+    "mae_c": 2.497054907708682,
+    "overshoot_c": 0.08553598860319649,
+    "plate_peak_c": 51.70541246815964,
+    "energy_wh": 12.666190605629268
+  },
+  {
+    "exponent": 1.33,
+    "controller": "PID",
+    "mae_c": 2.6520204413378843,
+    "overshoot_c": 0.5928385034765995,
+    "plate_peak_c": 52.70803267059714,
+    "energy_wh": 12.741191090069147
+  },
+  {
+    "exponent": 1.33,
+    "controller": "LQI",
+    "mae_c": 2.6323591831913524,
+    "overshoot_c": 0.9464943992096634,
+    "plate_peak_c": 53.560673272455674,
+    "energy_wh": 12.732882968351646
+  },
+  {
+    "exponent": 1.33,
+    "controller": "MPC",
+    "mae_c": 2.493807597124366,
+    "overshoot_c": 0.10225457335555888,
+    "plate_peak_c": 51.68188052897612,
+    "energy_wh": 12.622139936313753
+  }
+]

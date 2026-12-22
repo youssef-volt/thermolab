@@ -1,0 +1,83 @@
+[
+  {
+    "case": "no constraint, fast sensor",
+    "sensor_tau_s": 0.0,
+    "plate_peak_c": 51.48832424587972,
+    "overshoot_c": 0.03162846476155442,
+    "entry_s": 152.0,
+    "energy_wh": 12.30483038634205,
+    "chatter_w": 1.9501716505217523
+  },
+  {
+    "case": "no constraint, 30 s probe",
+    "sensor_tau_s": 30.0,
+    "plate_peak_c": 55.36669106018067,
+    "overshoot_c": 2.536936967596978,
+    "entry_s": 142.0,
+    "energy_wh": 12.36306780238397,
+    "chatter_w": 2.0178656426248733
+  },
+  {
+    "case": "one-step guard, on the probe",
+    "sensor_tau_s": 30.0,
+    "plate_peak_c": 55.36669106018067,
+    "overshoot_c": 1.943531440692934,
+    "entry_s": 142.0,
+    "energy_wh": 12.343125521336317,
+    "chatter_w": 3.013733586298058
+  },
+  {
+    "case": "one-step guard, on the probe + 30 s dT/dt",
+    "sensor_tau_s": 30.0,
+    "plate_peak_c": 51.284796196647285,
+    "overshoot_c": 0.0,
+    "entry_s": 184.66666666666666,
+    "energy_wh": 11.954045174395707,
+    "chatter_w": 21.59486573653991
+  },
+  {
+    "case": "horizon, weight 50, on the probe",
+    "sensor_tau_s": 30.0,
+    "plate_peak_c": 55.36669106018067,
+    "overshoot_c": 2.4189158609775574,
+    "entry_s": 142.0,
+    "energy_wh": 12.358296162366418,
+    "chatter_w": 2.0434103926736844
+  },
+  {
+    "case": "horizon, weight 5, on the probe + 30 s dT/dt",
+    "sensor_tau_s": 30.0,
+    "plate_peak_c": 54.42295564223177,
+    "overshoot_c": 1.8030185986203027,
+    "entry_s": 142.0,
+    "energy_wh": 12.324259252035125,
+    "chatter_w": 2.8620665414562776
+  },
+  {
+    "case": "horizon, weight 50, on the probe + 30 s dT/dt",
+    "sensor_tau_s": 30.0,
+    "plate_peak_c": 52.38630385320331,
+    "overshoot_c": 0.34015424411081224,
+    "entry_s": 148.66666666666666,
+    "energy_wh": 12.191332180055205,
+    "chatter_w": 9.427495429195744
+  },
+  {
+    "case": "horizon, weight 50, on the probe + 30 s dT/dt, filtered 10 s",
+    "sensor_tau_s": 30.0,
+    "plate_peak_c": 52.29775139856691,
+    "overshoot_c": 0.8875522611732869,
+    "entry_s": 147.66666666666666,
+    "energy_wh": 12.320125692735724,
+    "chatter_w": 2.6100330287243416
+  },
+  {
+    "case": "horizon, weight 50, fast sensor",
+    "sensor_tau_s": 0.0,
+    "plate_peak_c": 51.48832424587972,
+    "overshoot_c": 0.03162846476155442,
+    "entry_s": 152.0,
+    "energy_wh": 12.30483038634205,
+    "chatter_w": 1.9501716505217523
+  }
+]

@@ -778,9 +778,77 @@ class MinOnTests(unittest.TestCase):
         # which is how the iterations table stopped being written: the guard sat above iteration_rows
         lines = [l for l in (pathlib.Path(__file__).resolve().parent.parent
                              / 'bench.py').read_text().splitlines() if l.strip()]
-        self.assertEqual(lines[-1], '    main()')
+        self.assertEqual(lines[-1], '    main(sys.argv[1:])')
         self.assertEqual(lines[-2], "if __name__ == '__main__':")
 
+
+
+class PlateLimitTests(unittest.TestCase):
+    """The horizon constraint on the plate: what it holds, and what it has to be told first."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.plate_limit_rows()
+
+    def _row(self, case):
+        return [r for r in self.rows if r["case"] == case][0]
+
+    def test_a_zero_weight_is_the_controller_without_the_constraint(self):
+        import numpy as np
+        plain = thermal.simulate(lambda: thermal.MPC(), "nominal", 0, sensor_tau_s=0.0)
+        weighted = thermal.simulate(
+            lambda: thermal.MPC(plate_limit_c=52.0, plate_weight=0.0), "nominal", 0,
+            sensor_tau_s=0.0)
+        np.testing.assert_allclose(np.array(plain, dtype=float), np.array(weighted, dtype=float))
+
+    def test_a_limit_the_peak_never_reaches_costs_nothing_at_all(self):
+        # the control row: same peak, same chatter, same energy as the unconstrained controller
+        fast = self._row("horizon, weight 50, fast sensor")
+        plain = self._row("no constraint, fast sensor")
+        self.assertAlmostEqual(fast["plate_peak_c"], plain["plate_peak_c"], places=2)
+        self.assertAlmostEqual(fast["chatter_w"], plain["chatter_w"], places=2)
+        self.assertAlmostEqual(fast["energy_wh"], plain["energy_wh"], places=2)
+
+    def test_on_a_lagged_probe_with_no_lead_the_constraint_never_fires(self):
+        # it is as blind as the one-step guard: the plan starts from the temperature the probe reports
+        lagged = self._row("no constraint, 30 s probe")
+        blind = self._row("horizon, weight 50, on the probe")
+        self.assertAlmostEqual(blind["plate_peak_c"], lagged["plate_peak_c"], places=2)
+        self.assertGreater(blind["plate_peak_c"], bench.PLATE_LIMIT_C + 2.0, blind)
+
+    def test_given_the_lag_it_holds_the_peak_at_less_chatter_than_the_one_step_guard(self):
+        held = self._row("horizon, weight 50, on the probe + 30 s dT/dt, filtered 10 s")
+        guard = self._row("one-step guard, on the probe + 30 s dT/dt")
+        self.assertLess(held["plate_peak_c"], bench.PLATE_LIMIT_C + 1.0, held)
+        self.assertLess(held["chatter_w"], 0.5 * guard["chatter_w"], (held, guard))
+        # and it is soft: the peak sits above the limit rather than under it
+        self.assertGreater(held["plate_peak_c"], bench.PLATE_LIMIT_C, held)
+
+    def test_the_readme_quotes_the_plate_limit_table(self):
+        text = (Path(__file__).resolve().parent.parent / "README.md").read_text()
+        self.assertIn(bench.plate_limit_table(self.rows), text)
+
+
+class BenchSectionTests(unittest.TestCase):
+    """The generator's own coverage: every block it owns, and no block it does not."""
+
+    def setUp(self):
+        self.text = (Path(__file__).resolve().parent.parent / "README.md").read_text()
+
+    def test_every_section_has_its_block_in_the_readme(self):
+        for name, compute, table_fn, start, end, json_name in bench.SECTIONS:
+            self.assertEqual(self.text.count(start), 1, (name, start))
+            self.assertEqual(self.text.count(end), 1, (name, end))
+            self.assertLess(self.text.index(start), self.text.index(end), name)
+            self.assertTrue(callable(getattr(bench, compute, None)), (name, compute))
+            self.assertTrue(callable(getattr(bench, table_fn, None)), (name, table_fn))
+
+    def test_no_block_in_the_readme_is_orphaned(self):
+        # a marker pair in the README that no section owns is a table nothing regenerates
+        import re
+        found = set(re.findall(r"<!-- [a-z_0-9]+:start -->", self.text))
+        owned = {start for _n, _c, _t, start, _e, _j in bench.SECTIONS}
+        self.assertEqual(sorted(found - owned), [])
 
 if __name__ == '__main__':
     unittest.main()
