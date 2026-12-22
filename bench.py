@@ -1020,6 +1020,12 @@ def main():
     before = text.index(HORIZON_START)
     after = text.index(HORIZON_END, before) + len(HORIZON_END)
     text = text[:before] + horizon_table(hor) + text[after:]
+    iters = iteration_rows()
+    (ROOT / 'results/iterations.json').write_text(
+        json.dumps(iters, indent=2, allow_nan=False) + '\n')
+    before = text.index(ITER_START)
+    after = text.index(ITER_END, before) + len(ITER_END)
+    text = text[:before] + iteration_table(iters) + text[after:]
     before = text.index(PCTRL_START)
     after = text.index(PCTRL_END, before) + len(PCTRL_END)
     dest.write_text(text[:before] + proportion_control_table(prop_ctrl) + text[after:])
@@ -1078,9 +1084,6 @@ def cutout_table(rows):
     return '\n'.join([*out, CUTOUT_END])
 
 
-if __name__ == '__main__':
-    main()
-
 
 ITERATIONS = (3, 5, 10, 20, 35, 100, 400)
 
@@ -1120,3 +1123,7 @@ def iteration_table(rows):
             r['iterations'], r['mae_c'], r['overshoot_c'], r['plate_peak_c'], r['energy_wh']))
     lines.append(ITER_END)
     return "\n".join(lines)
+
+
+if __name__ == '__main__':
+    main()

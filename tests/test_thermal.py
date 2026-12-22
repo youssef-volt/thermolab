@@ -766,6 +766,21 @@ class MinOnTests(unittest.TestCase):
         for line in bench.min_on_table(self.rows).splitlines():
             self.assertIn(line, readme, line)
 
+    def test_the_readme_quotes_the_iterations_table(self):
+        root = pathlib.Path(__file__).resolve().parent.parent
+        rows = json.loads((root / 'results/iterations.json').read_text())
+        readme = (root / 'README.md').read_text()
+        for line in bench.iteration_table(rows).splitlines():
+            self.assertIn(line, readme, line)
+
+    def test_the_generator_runs_from_the_last_line_of_its_file(self):
+        # a runner that is not the last thing in the file exempts every function defined below it,
+        # which is how the iterations table stopped being written: the guard sat above iteration_rows
+        lines = [l for l in (pathlib.Path(__file__).resolve().parent.parent
+                             / 'bench.py').read_text().splitlines() if l.strip()]
+        self.assertEqual(lines[-1], '    main()')
+        self.assertEqual(lines[-2], "if __name__ == '__main__':")
+
 
 if __name__ == '__main__':
     unittest.main()
