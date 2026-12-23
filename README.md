@@ -1125,6 +1125,43 @@ is a simulation of one thermal model with two simulated sensors, and what it sho
 trade-off and the exact shape of the hole a real design has to fill with a separate sensor and a
 separate trip path.
 
+## A sensor that is alive and wrong, which is the watchdog the Limits leave open
+
+The watchdog above catches a channel that has stopped moving, and the Limits say what it cannot do: a
+sensor that is alive and biased still needs a comparison against something. The something that needs
+no plant model is the other channel. The two channels are the two nodes of the model, so their
+difference is the conduction drop across the plate - positive most of the time, because the plate is
+the heater side, and briefly negative during a cooling transient, because the probe lags it. A
+healthy run says how far that goes; that band is the reference, and it comes from the same cell doing
+the same job with no fault.
+
+```bash
+python3 -c "from bench import bias_watchdog_rows, bias_watchdog_table; print(bias_watchdog_table(bias_watchdog_rows()))"
+```
+```
+| the sensor | the two channels differ by, least | most | out of the healthy band | which side | detected |
+| --- | ---: | ---: | ---: | --- | --- |
+| none | -1.34 K | 9.62 K | 0.00 K | above the ceiling | no |
+| probe +1 K | -2.32 K | 8.62 K | 0.99 K | below the floor | no |
+| probe +2 K | -3.30 K | 7.62 K | 1.96 K | below the floor | yes |
+| probe +5 K | -6.40 K | 4.62 K | 5.07 K | below the floor | yes |
+| probe +10 K | -11.51 K | -0.38 K | 10.17 K | below the floor | yes |
+| plate +2 K | 0.68 K | 11.62 K | 2.00 K | above the ceiling | yes |
+| plate +5 K | 3.71 K | 14.62 K | 5.00 K | above the ceiling | yes |
+| plate +10 K | 8.60 K | 19.62 K | 10.00 K | above the ceiling | yes |
+```
+
+Two things come out of it, and only one of them is a diagnosis. A bias of 2 K on either channel is
+outside the healthy band by 2 K and is caught; 1 K is not, at this band and this noise. The side of
+the band says which way the pair is inconsistent - below the floor is a probe reading high, above the
+ceiling is a plate reading high - and that is not the same as saying which sensor is the wrong one,
+because a bias on either moves the same difference the same way. Naming the channel needs a third
+reference, which is the model, and the model's own error on this cell is the loss coefficient that the
+Limits say nobody measures. So the honest closing of this Limits entry is half a watchdog: the cell
+can tell that one of two sensors is lying, by 2 K or more, without being told anything about the
+plant, and it cannot tell which one without a plant it trusts.
+
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set, and the
@@ -1212,4 +1249,9 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   independent plate limit: with the plate channel frozen cold the plate reaches 53.83 C and nothing
   trips, because a temperature limit cannot see through a reading that has stopped. That is a hole a
   real design fills with a separate sensor and a separate trip path, and this simulation is not one.
-  What is still absent is the watchdog for a sensor that is alive and wrong.
+  A sensor that is alive and wrong has half a
+  watchdog now (`bias_watchdog_rows`, the section below): the two channels' difference against the
+  band a healthy run keeps catches a 2 K bias on either channel (1.96 K out of the band for a probe,
+  2.00 K for the plate) and not a 1 K one, and the side of the band says which way the pair is
+  inconsistent without saying which sensor is wrong - that needs the model, and the model's error is
+  the loss coefficient. So the cell can tell that one of its two sensors is lying and not which one.

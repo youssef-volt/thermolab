@@ -816,7 +816,14 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
             #: case where every channel has stopped is one the degraded mode has to answer for
             faults = sensor_fault if isinstance(sensor_fault, (list, tuple)) else (sensor_fault,)
             for fault in faults:
-                readings[int(fault["channel"])] = float(fault["value"])
+                ch = int(fault["channel"])
+                if "bias" in fault:
+                    #: a sensor that is alive and wrong: it keeps tracking, with an offset. The
+                    #: difference between the two channels moves by the bias, which is what a
+                    #: watchdog can see; which channel it is on is not in that difference.
+                    readings[ch] = float(readings[ch]) + float(fault["bias"])
+                else:
+                    readings[ch] = float(fault["value"])
         if readings_out is not None:
             readings_out.append(np.array(readings, dtype=float))
         wanted = control.update(readings, target)

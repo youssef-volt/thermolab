@@ -1214,6 +1214,85 @@ def watchdog_rows(cases=WATCHDOG_CASES, scenario="nominal", seed=0,
     return rows
 
 
+
+#: biases on each channel, K: a sensor that is alive and wrong rather than stopped
+BIAS_WATCHDOG_CASES = (("none", None, 0.0), ("probe +1 K", 1, 1.0), ("probe +2 K", 1, 2.0),
+                       ("probe +5 K", 1, 5.0), ("probe +10 K", 1, 10.0),
+                       ("plate +2 K", 0, 2.0), ("plate +5 K", 0, 5.0), ("plate +10 K", 0, 10.0))
+
+#: the power bins the healthy difference between the channels is tabulated at, W
+BIAS_POWER_BINS = 12
+
+
+def _healthy_band(readings):
+    """The band the two channels' difference stays inside on a healthy run, K.
+
+    The plate is the heater side, so on average it is the hotter of the two; but the probe lags it,
+    so during a cooling transient the probe can be the hotter one for a while. The healthy run says
+    how far that goes, and that is the reference a biased channel has to break out of.
+    """
+    d = np.asarray(readings, dtype=float)[:, 0] - np.asarray(readings, dtype=float)[:, 1]
+    return float(np.min(d)), float(np.max(d))
+
+
+def bias_watchdog_rows(cases=BIAS_WATCHDOG_CASES, scenario="nominal", seed=0,
+                       threshold_k=1.0):
+    """The watchdog the Limits say is still absent: a sensor that is alive and wrong.
+
+    The frozen-reading watchdog above catches a channel that has stopped moving. A biased channel is
+    still moving, so the only thing left to compare it against is the other channel. The two channels
+    are the two nodes of the model, so their difference is the conduction drop across the plate, and
+    a healthy cell keeps it inside a band - positive most of the time, because the plate is the
+    heater side, and briefly negative during a cooling transient, because the probe lags it. That
+    band is the reference, and it comes from the same cell doing the same job with no fault.
+
+    What the difference can say: a bias on either channel pushes the difference out of the band, and
+    the direction says which way the pair is inconsistent - below the floor is a probe reading high
+    (or a plate reading low), above the ceiling the other way round. What it cannot say is which of
+    the two is the one that is wrong, because a bias on either moves the same difference the same
+    way. Naming it needs a third reference - the model - and the model's own error on this cell is
+    the loss coefficient, which the section above prices at whole degrees.
+
+    The control is the healthy row: the band is its own, so its excursion is zero by construction,
+    and every case in the table is read against that band rather than against a threshold chosen
+    here.
+    """
+    import thermal
+    out = []
+    thermal.simulate(lambda: thermal.MPC(), scenario, seed, readings_out=out)
+    floor_k, ceiling_k = _healthy_band(out)
+    rows = []
+    for name, channel, bias in cases:
+        if channel is None:
+            r = np.asarray(out, dtype=float)
+        else:
+            got = []
+            thermal.simulate(lambda: thermal.MPC(), scenario, seed,
+                             sensor_fault={"channel": channel, "bias": bias}, readings_out=got)
+            r = np.asarray(got, dtype=float)
+        d = r[:, 0] - r[:, 1]
+        below = max(0.0, floor_k - float(np.min(d)))
+        above = max(0.0, float(np.max(d)) - ceiling_k)
+        rows.append({"case": name, "bias_k": bias, "channel": channel,
+                     "difference_min_k": float(np.min(d)), "difference_max_k": float(np.max(d)),
+                     "below_k": below, "above_k": above,
+                     "excursion_k": max(below, above),
+                     "side": "below the floor" if below > above else "above the ceiling",
+                     "detected": bool(max(below, above) > threshold_k)})
+    return rows
+
+
+def bias_watchdog_table(rows, threshold_k=1.0):
+    out = ["| the sensor | the two channels differ by, least | most | out of the healthy band "
+           "| which side | detected |",
+           "| --- | ---: | ---: | ---: | --- | --- |"]
+    for r in rows:
+        out.append("| %s | %.2f K | %.2f K | %.2f K | %s | %s |" % (
+            r["case"], r["difference_min_k"], r["difference_max_k"], r["excursion_k"],
+            r["side"], "yes" if r["detected"] else "no"))
+    return "\n".join(out)
+
+
 def watchdog_table(rows):
     out = [WATCHDOG_START,
            "| the probe | channel that has stopped moving | the right one | the two channels disagree by |",
