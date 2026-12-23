@@ -991,6 +991,46 @@ class WatchdogTests(unittest.TestCase):
             self.assertIn(line, readme, line)
 
 
+class BiasWatchdogTests(unittest.TestCase):
+    """A sensor that is alive and wrong: what the two channels can say about it, and what they cannot."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.bias_watchdog_rows()
+        cls.by_case = {r["case"]: r for r in cls.rows}
+
+    def test_the_healthy_run_is_inside_its_own_band_by_construction(self):
+        healthy = self.by_case["none"]
+        self.assertEqual(healthy["excursion_k"], 0.0, healthy)
+        self.assertFalse(healthy["detected"], healthy)
+
+    def test_a_two_kelvin_bias_is_caught_on_either_channel_and_one_is_not(self):
+        self.assertTrue(self.by_case["probe +2 K"]["detected"], self.by_case["probe +2 K"])
+        self.assertTrue(self.by_case["plate +2 K"]["detected"], self.by_case["plate +2 K"])
+        self.assertFalse(self.by_case["probe +1 K"]["detected"], self.by_case["probe +1 K"])
+
+    def test_the_side_of_the_band_says_which_way_the_pair_is_inconsistent(self):
+        self.assertEqual(self.by_case["probe +5 K"]["side"], "below the floor")
+        self.assertEqual(self.by_case["plate +5 K"]["side"], "above the ceiling")
+
+    def test_the_excursion_grows_with_the_bias(self):
+        sizes = [self.by_case["probe +%d K" % b]["excursion_k"] for b in (1, 2, 5, 10)]
+        self.assertEqual(sizes, sorted(sizes), sizes)
+
+    def test_a_biased_channel_keeps_moving_so_the_frozen_watchdog_cannot_see_it(self):
+        out = []
+        import thermal
+        thermal.simulate(lambda: thermal.MPC(), "nominal", 0,
+                         sensor_fault={"channel": 1, "bias": 5.0}, readings_out=out)
+        moved = float(np.std(np.diff(np.asarray(out, dtype=float), axis=0), axis=0)[1])
+        self.assertGreater(moved, bench.WATCHDOG_DEAD_BAND_K, moved)
+
+    def test_the_readme_quotes_the_bias_table(self):
+        readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
+        for line in bench.bias_watchdog_table(self.rows).splitlines():
+            self.assertIn(line, readme, line)
+
+
 class CutoutVoteTests(unittest.TestCase):
     """The cutout against a sensor that has failed, which is the case it exists for."""
 

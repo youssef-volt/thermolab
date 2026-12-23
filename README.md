@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 114 tests over nineteen classes and takes about two and a half minutes together, which is
+The suite is 120 tests over twenty classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -1139,6 +1139,7 @@ the same job with no fault.
 python3 -c "from bench import bias_watchdog_rows, bias_watchdog_table; print(bias_watchdog_table(bias_watchdog_rows()))"
 ```
 ```
+<!-- bias:start -->
 | the sensor | the two channels differ by, least | most | out of the healthy band | which side | detected |
 | --- | ---: | ---: | ---: | --- | --- |
 | none | -1.34 K | 9.62 K | 0.00 K | above the ceiling | no |
@@ -1149,6 +1150,7 @@ python3 -c "from bench import bias_watchdog_rows, bias_watchdog_table; print(bia
 | plate +2 K | 0.68 K | 11.62 K | 2.00 K | above the ceiling | yes |
 | plate +5 K | 3.71 K | 14.62 K | 5.00 K | above the ceiling | yes |
 | plate +10 K | 8.60 K | 19.62 K | 10.00 K | above the ceiling | yes |
+<!-- bias:end -->
 ```
 
 Two things come out of it, and only one of them is a diagnosis. A bias of 2 K on either channel is

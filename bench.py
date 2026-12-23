@@ -1048,6 +1048,9 @@ def main(argv):
 
 
 CUTOUT_START = '<!-- cutout:start -->'
+#: the biased-sensor watchdog, the section that closes the last omission in the Limits
+BIAS_START = '<!-- bias:start -->'
+BIAS_END = '<!-- bias:end -->'
 CUTOUT_END = '<!-- cutout:end -->'
 
 #: (which reading the cutout watches, limit, sensor time constant, hysteresis)
@@ -1283,14 +1286,15 @@ def bias_watchdog_rows(cases=BIAS_WATCHDOG_CASES, scenario="nominal", seed=0,
 
 
 def bias_watchdog_table(rows, threshold_k=1.0):
-    out = ["| the sensor | the two channels differ by, least | most | out of the healthy band "
+    out = [BIAS_START,
+           "| the sensor | the two channels differ by, least | most | out of the healthy band "
            "| which side | detected |",
            "| --- | ---: | ---: | ---: | --- | --- |"]
     for r in rows:
         out.append("| %s | %.2f K | %.2f K | %.2f K | %s | %s |" % (
             r["case"], r["difference_min_k"], r["difference_max_k"], r["excursion_k"],
             r["side"], "yes" if r["detected"] else "no"))
-    return "\n".join(out)
+    return "\n".join([*out, BIAS_END])
 
 
 def watchdog_table(rows):
@@ -1467,6 +1471,7 @@ SECTIONS = (
     ("rings", "ring_convergence_rows", "ring_convergence_markdown", RING_START, RING_END, "rings.json"),
     ("geometry", "geometry_rows", "geometry_table", GEOM_START, GEOM_END, "gradient_geometry.json"),
     ("cut", "cut_rows", "cut_table", CUT_START, CUT_END, "gradient_cut.json"),
+    ("bias", "bias_watchdog_rows", "bias_watchdog_table", BIAS_START, BIAS_END, "bias_watchdog.json"),
     ("guard", "guard_rows", "guard_table", GUARD_START, GUARD_END, "guard.json"),
     ("plate_limit", "plate_limit_rows", "plate_limit_table", LIMIT_START, LIMIT_END,
      "plate_limit.json"),

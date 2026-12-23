@@ -1,0 +1,98 @@
+[
+  {
+    "case": "none",
+    "bias_k": 0.0,
+    "channel": null,
+    "difference_min_k": -1.3358517805508612,
+    "difference_max_k": 9.621216583529623,
+    "below_k": 0.0,
+    "above_k": 0.0,
+    "excursion_k": 0.0,
+    "side": "above the ceiling",
+    "detected": false
+  },
+  {
+    "case": "probe +1 K",
+    "bias_k": 1.0,
+    "channel": 1,
+    "difference_min_k": -2.3221785802605552,
+    "difference_max_k": 8.621216583529623,
+    "below_k": 0.9863267997096941,
+    "above_k": 0.0,
+    "excursion_k": 0.9863267997096941,
+    "side": "below the floor",
+    "detected": false
+  },
+  {
+    "case": "probe +2 K",
+    "bias_k": 2.0,
+    "channel": 1,
+    "difference_min_k": -3.3004244485710075,
+    "difference_max_k": 7.621216583529623,
+    "below_k": 1.9645726680201463,
+    "above_k": 0.0,
+    "excursion_k": 1.9645726680201463,
+    "side": "below the floor",
+    "detected": true
+  },
+  {
+    "case": "probe +5 K",
+    "bias_k": 5.0,
+    "channel": 1,
+    "difference_min_k": -6.4028498817458726,
+    "difference_max_k": 4.621216583529623,
+    "below_k": 5.066998101195011,
+    "above_k": 0.0,
+    "excursion_k": 5.066998101195011,
+    "side": "below the floor",
+    "detected": true
+  },
+  {
+    "case": "probe +10 K",
+    "bias_k": 10.0,
+    "channel": 1,
+    "difference_min_k": -11.509476628197554,
+    "difference_max_k": -0.3787834164703767,
+    "below_k": 10.173624847646693,
+    "above_k": 0.0,
+    "excursion_k": 10.173624847646693,
+    "side": "below the floor",
+    "detected": true
+  },
+  {
+    "case": "plate +2 K",
+    "bias_k": 2.0,
+    "channel": 0,
+    "difference_min_k": 0.6774018084140465,
+    "difference_max_k": 11.621216583529623,
+    "below_k": 0.0,
+    "above_k": 2.0,
+    "excursion_k": 2.0,
+    "side": "above the ceiling",
+    "detected": true
+  },
+  {
+    "case": "plate +5 K",
+    "bias_k": 5.0,
+    "channel": 0,
+    "difference_min_k": 3.7093594348600405,
+    "difference_max_k": 14.621216583529623,
+    "below_k": 0.0,
+    "above_k": 5.0,
+    "excursion_k": 5.0,
+    "side": "above the ceiling",
+    "detected": true
+  },
+  {
+    "case": "plate +10 K",
+    "bias_k": 10.0,
+    "channel": 0,
+    "difference_min_k": 8.601008335883854,
+    "difference_max_k": 19.621216583529623,
+    "below_k": 0.0,
+    "above_k": 10.0,
+    "excursion_k": 10.0,
+    "side": "above the ceiling",
+    "detected": true
+  }
+]
