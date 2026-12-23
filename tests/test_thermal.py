@@ -867,6 +867,41 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class WatchdogTests(unittest.TestCase):
+    """The Limits' last omission: a comparison that names the failed sensor instead of voting."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.watchdog_rows()
+        cls.by_fault = {r["fault"]: r for r in cls.rows}
+
+    def test_a_healthy_run_names_nothing(self):
+        healthy = self.by_fault["none"]
+        self.assertIsNone(healthy["named"])
+        self.assertTrue(healthy["right"])
+        # and both channels are moving, well above the dead band
+        self.assertTrue(all(m > bench.WATCHDOG_DEAD_BAND_K for m in healthy["moved"]),
+                        healthy["moved"])
+
+    def test_a_stuck_probe_is_named_in_both_directions(self):
+        for fault in ("stuck low", "stuck high"):
+            row = self.by_fault[fault]
+            self.assertEqual(row["named"], 1, row)
+            self.assertEqual(row["named_name"], "probe", row)
+            self.assertTrue(row["right"], row)
+            # the frozen channel is exactly still, and the other one is not
+            self.assertLess(row["moved"][1], bench.WATCHDOG_DEAD_BAND_K, row["moved"])
+            self.assertGreater(row["moved"][0], bench.WATCHDOG_DEAD_BAND_K, row["moved"])
+
+    def test_the_channels_disagree_on_a_healthy_run_so_a_band_cannot_be_the_test(self):
+        self.assertGreater(self.by_fault["none"]["disagreement_k"], 1.0)
+
+    def test_the_readme_quotes_the_watchdog_table(self):
+        readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
+        for line in bench.watchdog_table(self.rows).splitlines():
+            self.assertIn(line, readme, line)
+
+
 class CutoutVoteTests(unittest.TestCase):
     """The cutout against a sensor that has failed, which is the case it exists for."""
 

@@ -1100,6 +1100,8 @@ def cutout_table(rows):
 
 
 
+WATCHDOG_START = '<!-- watchdog:start -->'
+WATCHDOG_END = '<!-- watchdog:end -->'
 VOTE_START = '<!-- cutout_vote:start -->'
 VOTE_END = '<!-- cutout_vote:end -->'
 
@@ -1165,6 +1167,62 @@ def cutout_vote_rows(scenario="nominal", seed=0, limit_c=VOTE_LIMIT_C,
                      "held": bool(m["plate_peak_c"] <= limit_c + hysteresis_c),
                      "energy_wh": m["heater_wh"]})
     return rows
+
+
+#: how much a channel has to move between samples to count as alive, K. The reading noise is 0.15 K,
+#: so a healthy channel moves about 0.21 K sample to sample and a frozen one moves nothing at all.
+WATCHDOG_DEAD_BAND_K = 0.02
+
+
+#: the three readings a watchdog is asked about: a healthy probe, and one stuck at each end
+WATCHDOG_CASES = (("none", None), ("stuck low", VOTE_STUCK_LOW_C), ("stuck high", VOTE_STUCK_HIGH_C))
+
+
+def watchdog_rows(cases=WATCHDOG_CASES, scenario="nominal", seed=0,
+                  dead_band_k=WATCHDOG_DEAD_BAND_K):
+    """The watchdog the Limits say is still absent: which channel failed, rather than a vote that stops.
+
+    The OR vote in the table above is what a heater's trip is, and it has one failure mode the Limits
+    name: a probe stuck high stops a cell that is fine, and a probe stuck low leaves the cutout silent
+    while the plate cooks. Neither is an identification. A watchdog compares the two channels instead
+    of voting them, and the comparison that needs no model is whether a channel is still moving: the
+    readings carry 0.15 K of noise, so a live channel's sample-to-sample difference has a standard
+    deviation of about 0.21 K and a channel that has frozen has none at all.
+
+    ``simulate`` hands the readings out through ``readings_out``, because the trace carries the
+    plant's own states and a frozen reading is not visible in them.
+
+    What this can and cannot name is in the answer: it catches a reading that has stopped, which is
+    the failure modelled here, and it would not catch a sensor that is alive and wrong - a bias needs
+    a comparison against the model, and that is a different watchdog.
+    """
+    import thermal
+    rows = []
+    for fault, value in cases:
+        sensor_fault = None if value is None else {"channel": 1, "value": value}
+        out = []
+        thermal.simulate(lambda: thermal.MPC(), scenario, seed, sensor_fault=sensor_fault,
+                         readings_out=out)
+        r = np.asarray(out, dtype=float)
+        moved = np.std(np.diff(r, axis=0), axis=0)
+        dead = [i for i in range(2) if moved[i] < dead_band_k]
+        named = dead[0] if len(dead) == 1 else None
+        rows.append({"fault": fault or "none", "moved": [float(x) for x in moved],
+                     "named": named, "named_name": None if named is None else ("plate" if named == 0 else "probe"),
+                     "right": (named is None) if value is None else (named == 1),
+                     "disagreement_k": float(np.max(np.abs(r[:, 0] - r[:, 1])))})
+    return rows
+
+
+def watchdog_table(rows):
+    out = [WATCHDOG_START,
+           "| the probe | channel that has stopped moving | the right one | the two channels disagree by |",
+           "| --- | --- | --- | ---: |"]
+    for r in rows:
+        out.append("| %s | %s | %s | %.1f K |" % (
+            r["fault"], r["named_name"] or "neither",
+            "yes" if r["right"] else "no", r["disagreement_k"]))
+    return "\n".join([*out, WATCHDOG_END])
 
 
 def cutout_vote_table(rows):
@@ -1257,6 +1315,8 @@ SECTIONS = (
     ("convection", "convection_rows", "convection_table", CONV_START, CONV_END, "convection.json"),
     ("horizon", "horizon_rows", "horizon_table", HORIZON_START, HORIZON_END, "horizon.json"),
     ("iterations", "iteration_rows", "iteration_table", ITER_START, ITER_END, "iterations.json"),
+    ("watchdog", "watchdog_rows", "watchdog_table", WATCHDOG_START, WATCHDOG_END,
+     "watchdog.json"),
     ("cutout_vote", "cutout_vote_rows", "cutout_vote_table", VOTE_START, VOTE_END,
      "cutout_vote.json"),
 )

@@ -691,7 +691,8 @@ class LeadCompensated:
 
 def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
              actuator_delay_s=0.0, command_lead_tau_s=0.0, proportion_period_s=0.0,
-             min_on_s=0.0, sensor_noise_k=0.15, plant_override=None, sensor_fault=None):
+             min_on_s=0.0, sensor_noise_k=0.15, plant_override=None, sensor_fault=None,
+             readings_out=None):
     """Same noisy sensors and disturbances for all controllers within a paired trial.
 
     ``proportion_period_s`` switches the element on a duty cycle of that window instead of handing it
@@ -705,6 +706,10 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
     makes that channel read that number from the first sample on, noise and lag included in the value
     and nothing else. It is the failure a cutout exists to survive, and the one a cutout on a single
     probe cannot: a probe reading low is a probe that says the load is cold while the plate cooks.
+
+    ``readings_out`` is a list to append the two sensor readings to, sample by sample. The trace
+    carries the plant's own states, which is what the tables are scored on; a watchdog watches the
+    readings, and a reading that has stopped moving is not visible in the trace at all.
 
     ``command_lead_tau_s`` pre-shapes the controller's own output before the actuator sees it: the
     heater's first-order lag has the same exact inverse as the probe's, so a command of
@@ -739,6 +744,8 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
         readings = sensor(x) + rng.normal(0, sensor_noise_k, 2)
         if sensor_fault is not None:
             readings[int(sensor_fault["channel"])] = float(sensor_fault["value"])
+        if readings_out is not None:
+            readings_out.append(np.array(readings, dtype=float))
         wanted = control.update(readings, target)
         if command_lead_tau_s > 0.0:
             if prev_wanted is not None:

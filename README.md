@@ -1022,6 +1022,35 @@ mean error and about 30% of the run off. The limit holds to within a kelvin when
 and misses by 4.6 K when it is not - the same lag that defeats the MPC's plate guard defeats the
 thermostat, because it is the same missing information.
 
+### The watchdog that names the sensor instead of stopping the cell
+
+The OR vote above is what a heater's trip is, and it has the failure the Limits name: a probe stuck high
+stops a cell that is fine, and a probe stuck low leaves the cutout silent. Neither is an identification.
+A watchdog compares the two channels rather than voting them, and the comparison that needs no model is
+whether a channel is still moving: the readings carry 0.15 K of noise, so a live channel's
+sample-to-sample difference has a standard deviation of about 0.21 K, and a channel that has frozen has
+none at all. `thermal.simulate(..., readings_out=...)` hands the readings out for it, because the trace
+carries the plant's own states and a frozen reading is not visible in them.
+
+```bash
+python3 bench.py --only watchdog
+```
+```
+<!-- watchdog:start -->
+| the probe | channel that has stopped moving | the right one | the two channels disagree by |
+| --- | --- | --- | ---: |
+| none | neither | yes | 9.6 K |
+| stuck low | probe | yes | 45.5 K |
+| stuck high | probe | yes | 58.6 K |
+<!-- watchdog:end -->
+```
+
+The watchdog names the probe in both fault cases and stays silent on the healthy one. Note what the
+last column is and is not: the two channels are two different temperatures, so they disagree by 9.6 K on
+a healthy run and a disagreement band cannot be the test - the movement is. What this catches is a
+reading that has stopped, which is the failure modelled here. A sensor that is alive and wrong would
+still pass it, and that one needs a comparison against the model rather than against the other channel.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set, and the
@@ -1094,5 +1123,8 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   those three is now priced (`cutout_vote`, the section above): a probe stuck at 30 C leaves a cutout on
   that probe silent while the plate reaches 75.17 C, a sensor on the plate holds it at 52.71 C at 42.6%
   of the run with the element off, and an OR vote converts a probe stuck at 80 C into a stopped cell
-  (22.00 C, never at setpoint). What is still absent is the watchdog that compares the two channels
-  instead of voting them, so a failed sensor names itself rather than stopping the plant.
+  (22.00 C, never at setpoint). The watchdog that compares the two channels instead of voting them is in
+  now (`watchdog_rows`, the subsection above): a channel that has stopped moving is a channel
+  that has failed, and it names the probe in both stuck cases while staying silent on a healthy
+  run. It catches a frozen reading, not a wrong one - a sensor that is alive and biased still
+  needs a comparison against the model, and that watchdog is the one still absent.

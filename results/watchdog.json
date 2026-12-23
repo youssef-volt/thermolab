@@ -1,0 +1,35 @@
+[
+  {
+    "fault": "none",
+    "moved": [
+      0.2937899175881401,
+      0.2494982214113428
+    ],
+    "named": null,
+    "named_name": null,
+    "right": true,
+    "disagreement_k": 9.621216583529623
+  },
+  {
+    "fault": "stuck low",
+    "moved": [
+      0.3054016044060414,
+      0.0
+    ],
+    "named": 1,
+    "named_name": "probe",
+    "right": true,
+    "disagreement_k": 45.50174018081488
+  },
+  {
+    "fault": "stuck high",
+    "moved": [
+      0.20374481328147603,
+      0.0
+    ],
+    "named": 1,
+    "named_name": "probe",
+    "right": true,
+    "disagreement_k": 58.584913259508156
+  }
+]
