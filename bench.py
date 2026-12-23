@@ -1237,6 +1237,76 @@ def cutout_vote_table(rows):
     return '\n'.join([*out, VOTE_END])
 
 
+FAILSAFE_START = '<!-- failsafe:start -->'
+FAILSAFE_END = '<!-- failsafe:end -->'
+
+#: how many samples the fail-safe judges a channel's movement over. The reading noise is 0.15 K, so
+#: a live channel moves about 0.21 K sample to sample and a frozen one moves nothing; the window is
+#: how long a frozen one takes to be noticed, and the sweep below prices both ends of that trade
+FAILSAFE_WINDOWS = (10, 25, 50, 100)
+
+
+def failsafe_rows(windows=FAILSAFE_WINDOWS, scenario="nominal", seed=0,
+                  limit_c=VOTE_LIMIT_C, hysteresis_c=VOTE_HYSTERESIS_C):
+    """What the fail-safe path the Limits leave open is worth: name the channel, then run on the other.
+
+    The watchdog section names the failed channel and the OR vote stops the cell whichever way the
+    probe failed. The Limits say the step after that - running on the healthy sensor - is the part
+    of "no fail-safe path" that is still open, and this is that step: ``thermal.FailSafe`` watches
+    each channel's own movement and, when one has stopped, feeds the surviving reading into both
+    slots so the controller keeps a live signal and the cutout keeps a live reading.
+
+    The controls are the first two rows: a healthy cell with the wrapper in has to reproduce the
+    healthy cell without it, exactly, or the wrapper is doing something on a cell that is fine. The
+    window is swept because it is the whole trade - a short one notices a frozen channel sooner and
+    is closer to calling a quiet live one dead, a long one is the other way round - and the row that
+    says which is which is the healthy cell's, where any switch at all is a false one.
+    """
+    import thermal
+    rows = []
+    cases = (("none", None), ("stuck low", VOTE_STUCK_LOW_C), ("stuck high", VOTE_STUCK_HIGH_C))
+    for fault, value in cases:
+        sensor_fault = None if value is None else {"channel": 1, "value": value}
+        for window in (None, *windows):
+            made = {}
+
+            def factory(window=window):
+                cutout = thermal.Cutout(thermal.MPC(), limit_c, hysteresis_c, channels=(0, 1))
+                made['c'] = cutout
+                if window is None:
+                    made['f'] = None
+                    return cutout
+                made['f'] = thermal.FailSafe(cutout, window=window)
+                return made['f']
+
+            trace = thermal.simulate(factory, scenario, seed, sensor_fault=sensor_fault)
+            m = thermal.metrics(trace)
+            c, f = made['c'], made['f']
+            rows.append({"fault": fault, "window": window,
+                         "switched": bool(f.dead) if f is not None else False,
+                         "at_sample": f.switched_at if f is not None else None,
+                         "plate_peak_c": m["plate_peak_c"],
+                         "mean_abs_error_c": m["mean_abs_error_c"], "trips": c.trips,
+                         "off_pct": 100.0 * c.off_samples / float(len(trace)),
+                         "energy_wh": m["heater_wh"]})
+    return rows
+
+
+def failsafe_table(rows):
+    out = [FAILSAFE_START,
+           '| the probe | the fail-safe window (samples) | it switched | at sample | plate peak (°C)'
+           ' | trips | element off (%) | mean error (°C) |',
+           '| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |']
+    for r in rows:
+        out.append('| %s | %s | %s | %s | %.2f | %d | %.1f | %.2f |' % (
+            r["fault"], "off" if r["window"] is None else str(r["window"]),
+            "yes" if r["switched"] else "no",
+            "-" if r["at_sample"] is None else str(r["at_sample"]),
+            r["plate_peak_c"], r["trips"], r["off_pct"], r["mean_abs_error_c"]))
+    return '\n'.join([*out, FAILSAFE_END])
+
+
+
 ITERATIONS = (3, 5, 10, 20, 35, 100, 400)
 
 
@@ -1319,6 +1389,8 @@ SECTIONS = (
      "watchdog.json"),
     ("cutout_vote", "cutout_vote_rows", "cutout_vote_table", VOTE_START, VOTE_END,
      "cutout_vote.json"),
+    ("failsafe", "failsafe_rows", "failsafe_table", FAILSAFE_START, FAILSAFE_END,
+     "failsafe.json"),
 )
 
 #: the sections whose rows are a dict of two tables, and which half of it the section prints

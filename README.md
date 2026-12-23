@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 102 tests over sixteen classes and takes about two and a half minutes together, which is
+The suite is 111 tests over eighteen classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -1051,6 +1051,59 @@ a healthy run and a disagreement band cannot be the test - the movement is. What
 reading that has stopped, which is the failure modelled here. A sensor that is alive and wrong would
 still pass it, and that one needs a comparison against the model rather than against the other channel.
 
+## The fail-safe path: run on the sensor that still works
+
+The watchdog section ends by naming what the Limits leave open. The two channels disagree by 45 K in
+the stuck-low case and 33 K in the stuck-high one, the watchdog names the faulty one, and the step
+after naming it - running the cell on the healthy channel instead of stopping it - was not there.
+`thermal.FailSafe` is that step: it watches each channel's own movement over a window of samples,
+and when one has stopped it feeds the surviving reading into both slots, so the controller keeps a
+live signal and the cutout keeps a live reading to watch. Nothing is repaired; the cell is kept
+running on the sensor that still measures something.
+
+```bash
+python3 bench.py --only failsafe
+```
+```
+<!-- failsafe:start -->
+| the probe | the fail-safe window (samples) | it switched | at sample | plate peak (°C) | trips | element off (%) | mean error (°C) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| none | off | no | - | 51.49 | 0 | 0.0 | 2.34 |
+| none | 10 | no | - | 51.49 | 0 | 0.0 | 2.34 |
+| none | 25 | no | - | 51.49 | 0 | 0.0 | 2.34 |
+| none | 50 | no | - | 51.49 | 0 | 0.0 | 2.34 |
+| none | 100 | no | - | 51.49 | 0 | 0.0 | 2.34 |
+| stuck low | off | no | - | 52.71 | 52 | 42.6 | 3.89 |
+| stuck low | 10 | yes | 9 | 48.31 | 0 | 0.0 | 3.51 |
+| stuck low | 25 | yes | 24 | 48.31 | 0 | 0.0 | 3.51 |
+| stuck low | 50 | yes | 49 | 48.31 | 0 | 0.0 | 3.47 |
+| stuck low | 100 | yes | 99 | 52.53 | 6 | 3.8 | 3.13 |
+| stuck high | off | no | - | 22.00 | 1 | 100.0 | 23.88 |
+| stuck high | 10 | yes | 9 | 48.31 | 1 | 2.0 | 3.98 |
+| stuck high | 25 | yes | 24 | 48.31 | 1 | 5.3 | 4.76 |
+| stuck high | 50 | yes | 49 | 48.31 | 1 | 10.9 | 6.05 |
+| stuck high | 100 | yes | 99 | 48.28 | 1 | 22.0 | 8.65 |
+<!-- failsafe:end -->
+```
+
+The healthy rows are the control and are identical at every window: the wrapper does nothing to a
+cell that is fine, and a false switch would show up there first, since a live channel moves about
+0.21 K a sample against the 0.02 K dead band. The stuck-low rows are what the OR vote was losing -
+without the fail-safe the plate peaks at 52.71 C behind 52 trips with the element off 42.6% of the
+run, and with it the peak is 48.31 C, the switch never fires, and the mean error falls as well
+because the cell is not being interrupted. The stuck-high rows are what the vote cost in production:
+22.00 C and the element off for the whole run without the fail-safe, and a running cell with it, at a
+cost that is visible in the mean error - the time spent on the wrong probe before the window filled.
+
+The window is therefore the whole trade and the table prices both ends of it: at a hundred samples a
+stuck-low probe lets the plate reach 52.53 C and trips the switch six times before the fail-safe acts,
+while ten samples catches both faults before the plate has moved and still shows no false switch on
+the healthy cell. What the fail-safe does not do is repair the sensor, and the substitution has a
+price the mean error carries: the controller runs on the plate channel while the load channel is
+dead, so the load sits at whatever the plate-to-load difference puts it. A sensor that is alive and
+wrong passes this, exactly as it passes the watchdog, and that one still needs a comparison against
+the model.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set, and the
@@ -1127,4 +1180,13 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   now (`watchdog_rows`, the subsection above): a channel that has stopped moving is a channel
   that has failed, and it names the probe in both stuck cases while staying silent on a healthy
   run. It catches a frozen reading, not a wrong one - a sensor that is alive and biased still
-  needs a comparison against the model, and that watchdog is the one still absent.
+  needs a comparison against the model, and that watchdog is the one still absent. The fail-safe path
+  is in now (`failsafe_rows`, the section above): with the faulty channel named, `thermal.FailSafe`
+  feeds the surviving reading into both slots so the cell keeps running instead of latching off, and
+  the section prices it - a stuck-low probe that cost 52 trips and 42.6% of the run with the element
+  off becomes zero trips and a 48.31 C peak, a stuck-high probe that stopped the cell at 22.00 C
+  becomes a running cell, and the window it judges movement over is the trade: a hundred samples is
+  slow enough to let the plate reach 52.53 C before it acts, ten catches both faults before the plate
+  moves and shows no false switch on a healthy cell at 0.15 K of noise. What is still absent is the
+  watchdog for a sensor that is alive and wrong, and a cell whose controller can be told which
+  channel to trust rather than having one substituted for the other.

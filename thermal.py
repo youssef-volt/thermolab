@@ -689,6 +689,57 @@ class LeadCompensated:
         return self.inner.update(estimate, target)
 
 
+class FailSafe:
+    """Run on the surviving sensor instead of stopping the cell.
+
+    The Limits close by saying that a watchdog which names the faulty sensor would then be able to
+    run on the healthy one, and that this is the part of "no fail-safe path" that is still open.
+    This is that step and nothing more: it watches each channel's own movement, and when one has
+    stopped it feeds the surviving reading into both slots, so the controller keeps a live signal
+    and the cutout keeps a live reading to watch.
+
+    It is a substitution and not a repair. The two channels are two temperatures - the plate and the
+    load - so a controller running on the plate channel while the load channel is dead holds the
+    plate at the setpoint and the load wherever the difference puts it, and the table it is measured
+    in prices exactly that. ``window`` is how many samples the movement is judged over and
+    ``dead_band_k`` is what counts as movement: the reading noise is 0.15 K, so a live channel moves
+    about 0.21 K sample to sample and a frozen one moves nothing at all.
+    """
+
+    def __init__(self, inner, window=50, dead_band_k=0.02):
+        self.inner = inner
+        self.window = int(window)
+        self.dead_band_k = float(dead_band_k)
+        self.history: list[tuple[float, ...]] = []
+        self.dead: tuple[int, ...] = ()
+        self.switched_at: int | None = None
+        self.samples = 0
+
+    def update(self, readings, target):
+        readings = np.array(readings, dtype=float)
+        self.history.append(tuple(float(r) for r in readings))
+        if len(self.history) > self.window:
+            self.history.pop(0)
+        if len(self.history) >= self.window:
+            dead = []
+            for c in range(len(readings)):
+                col = [h[c] for h in self.history]
+                movement = sum(abs(b - a) for a, b in zip(col, col[1:])) / max(len(col) - 1, 1)
+                if movement < self.dead_band_k:
+                    dead.append(c)
+            alive = [c for c in range(len(readings)) if c not in dead]
+            if dead and alive:
+                if self.switched_at is None:
+                    self.switched_at = self.samples
+                self.dead = tuple(dead)
+                for c in dead:
+                    readings[c] = readings[alive[0]]
+            else:
+                self.dead = ()
+        self.samples += 1
+        return self.inner.update(readings, target)
+
+
 def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
              actuator_delay_s=0.0, command_lead_tau_s=0.0, proportion_period_s=0.0,
              min_on_s=0.0, sensor_noise_k=0.15, plant_override=None, sensor_fault=None,

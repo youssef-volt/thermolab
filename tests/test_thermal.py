@@ -735,6 +735,55 @@ class CutoutTests(unittest.TestCase):
                 self.assertIn(line, text)
 
 
+class FailSafeTests(unittest.TestCase):
+    """Running on the sensor that still works, after the watchdog has named the other one."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.failsafe_rows()
+
+    def _row(self, fault, window):
+        return [r for r in self.rows if r["fault"] == fault and r["window"] == window][0]
+
+    def test_the_fail_safe_is_inert_on_a_cell_that_is_healthy(self):
+        """The control: a wrapper that changes a healthy run is a wrapper that is doing something."""
+        off = self._row("none", None)
+        for window in bench.FAILSAFE_WINDOWS:
+            row = self._row("none", window)
+            self.assertFalse(row["switched"], row)
+            self.assertEqual(row["plate_peak_c"], off["plate_peak_c"], row)
+            self.assertEqual(row["mean_abs_error_c"], off["mean_abs_error_c"], row)
+
+    def test_a_stuck_low_probe_no_longer_costs_the_run(self):
+        off = self._row("stuck low", None)
+        on = self._row("stuck low", 50)
+        self.assertGreater(off["trips"], 20, off)
+        self.assertTrue(on["switched"], on)
+        self.assertEqual(on["trips"], 0, on)
+        self.assertLess(on["plate_peak_c"], off["plate_peak_c"] - 4.0, (off, on))
+
+    def test_and_a_stuck_high_probe_no_longer_stops_the_cell(self):
+        off = self._row("stuck high", None)
+        on = self._row("stuck high", 50)
+        self.assertGreater(off["off_pct"], 99.0, off)
+        self.assertLess(on["off_pct"], 20.0, on)
+        self.assertGreater(on["plate_peak_c"], off["plate_peak_c"] + 20.0, (off, on))
+        self.assertLess(on["mean_abs_error_c"], off["mean_abs_error_c"] - 15.0, (off, on))
+
+    def test_the_window_is_the_latency_and_the_latency_is_what_it_costs(self):
+        short, long = self._row("stuck high", 10), self._row("stuck high", 100)
+        self.assertLess(short["at_sample"], long["at_sample"], (short, long))
+        # a longer window means longer on the wrong probe, which the mean error carries
+        self.assertLess(short["mean_abs_error_c"], long["mean_abs_error_c"] - 3.0, (short, long))
+        # and at a hundred samples the stuck-low plate gets far enough to trip the switch
+        self.assertGreater(self._row("stuck low", 100)["trips"], 0)
+
+    def test_the_readme_quotes_the_fail_safe_table(self):
+        readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
+        for line in bench.failsafe_table(self.rows).splitlines():
+            self.assertIn(line, readme, line)
+
+
 class MinOnTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
