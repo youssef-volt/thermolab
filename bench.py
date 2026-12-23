@@ -1237,75 +1237,92 @@ def cutout_vote_table(rows):
     return '\n'.join([*out, VOTE_END])
 
 
-FAILSAFE_START = '<!-- failsafe:start -->'
-FAILSAFE_END = '<!-- failsafe:end -->'
+DEGRADED_START = '<!-- degraded:start -->'
+DEGRADED_END = '<!-- degraded:end -->'
 
-#: how many samples the fail-safe judges a channel's movement over. The reading noise is 0.15 K, so
-#: a live channel moves about 0.21 K sample to sample and a frozen one moves nothing; the window is
-#: how long a frozen one takes to be noticed, and the sweep below prices both ends of that trade
-FAILSAFE_WINDOWS = (10, 25, 50, 100)
+#: how many samples the degraded-mode controller judges a channel's movement over. The reading noise
+#: is 0.15 K, so a live channel moves about 0.21 K sample to sample and a frozen one moves nothing;
+#: the window is how long a frozen one takes to be noticed, and the sweep prices both ends of that
+DEGRADED_WINDOWS = (10, 50, 100)
+DEGRADED_DEAD_BAND_K = 0.02
+
+#: the failures this section runs: a healthy cell, a probe stuck at each end, the plate channel stuck
+#: cold while the load channel is live (the case where a substitution must not be mistaken for an
+#: independent plate limit), and both channels frozen at once
+DEGRADED_CASES = (
+    ("healthy", None),
+    ("probe stuck low", {"channel": 1, "value": VOTE_STUCK_LOW_C}),
+    ("probe stuck high", {"channel": 1, "value": VOTE_STUCK_HIGH_C}),
+    ("plate stuck cold", {"channel": 0, "value": VOTE_STUCK_LOW_C}),
+    ("both stuck cold", [{"channel": 0, "value": VOTE_STUCK_LOW_C},
+                         {"channel": 1, "value": VOTE_STUCK_LOW_C}]),
+)
 
 
-def failsafe_rows(windows=FAILSAFE_WINDOWS, scenario="nominal", seed=0,
-                  limit_c=VOTE_LIMIT_C, hysteresis_c=VOTE_HYSTERESIS_C):
-    """What the fail-safe path the Limits leave open is worth: name the channel, then run on the other.
+def degraded_rows(cases=DEGRADED_CASES, windows=DEGRADED_WINDOWS, scenario="nominal", seed=0,
+                  limit_c=VOTE_LIMIT_C, hysteresis_c=VOTE_HYSTERESIS_C,
+                  dead_band_k=DEGRADED_DEAD_BAND_K):
+    """What running on the surviving sensor buys, and what it does not: the trip is not one of them.
 
     The watchdog section names the failed channel and the OR vote stops the cell whichever way the
-    probe failed. The Limits say the step after that - running on the healthy sensor - is the part
-    of "no fail-safe path" that is still open, and this is that step: ``thermal.FailSafe`` watches
-    each channel's own movement and, when one has stopped, feeds the surviving reading into both
-    slots so the controller keeps a live signal and the cutout keeps a live reading.
+    probe failed. ``thermal.DegradedMode`` is the other choice - feed the surviving reading into both
+    slots so the controller keeps a live signal and the cell keeps making parts - and the point of
+    this table is where that choice stops being safe. The switch is wrapped *around* the degraded
+    controller, never inside it: ``Cutout(DegradedMode(...))`` leaves the cutout watching the raw
+    readings, so a substitution can never talk it out of tripping, and a probe stuck at 80 C still
+    stops the cell.
 
-    The controls are the first two rows: a healthy cell with the wrapper in has to reproduce the
-    healthy cell without it, exactly, or the wrapper is doing something on a cell that is fine. The
-    window is swept because it is the whole trade - a short one notices a frozen channel sooner and
-    is closer to calling a quiet live one dead, a long one is the other way round - and the row that
-    says which is which is the healthy cell's, where any switch at all is a false one.
+    The two rows that are not about production are the plate channel stuck cold with the load channel
+    live, where no temperature limit can see the plate through a frozen reading and the degraded
+    controller keeps running anyway, and both channels frozen at once, where the wrapper commands
+    nothing at all rather than heat on a stale number.
     """
     import thermal
     rows = []
-    cases = (("none", None), ("stuck low", VOTE_STUCK_LOW_C), ("stuck high", VOTE_STUCK_HIGH_C))
-    for fault, value in cases:
-        sensor_fault = None if value is None else {"channel": 1, "value": value}
+    for label, fault in cases:
         for window in (None, *windows):
             made = {}
 
             def factory(window=window):
-                cutout = thermal.Cutout(thermal.MPC(), limit_c, hysteresis_c, channels=(0, 1))
-                made['c'] = cutout
                 if window is None:
-                    made['f'] = None
+                    cutout = thermal.Cutout(thermal.MPC(), limit_c, hysteresis_c, channels=(0, 1))
+                    made['c'], made['d'] = cutout, None
                     return cutout
-                made['f'] = thermal.FailSafe(cutout, window=window)
-                return made['f']
+                degraded = thermal.DegradedMode(thermal.MPC(), window=window,
+                                                dead_band_k=dead_band_k)
+                cutout = thermal.Cutout(degraded, limit_c, hysteresis_c, channels=(0, 1))
+                made['c'], made['d'] = cutout, degraded
+                return cutout
 
-            trace = thermal.simulate(factory, scenario, seed, sensor_fault=sensor_fault)
+            trace = thermal.simulate(factory, scenario, seed, sensor_fault=fault)
             m = thermal.metrics(trace)
-            c, f = made['c'], made['f']
-            rows.append({"fault": fault, "window": window,
-                         "switched": bool(f.dead) if f is not None else False,
-                         "at_sample": f.switched_at if f is not None else None,
+            watts = np.asarray(trace)[:, 4]
+            cutout, degraded = made['c'], made['d']
+            rows.append({"fault": label, "window": window,
+                         "switched": bool(degraded.dead) if degraded is not None else False,
+                         "stopped": bool(degraded.stopped) if degraded is not None else False,
                          "plate_peak_c": m["plate_peak_c"],
-                         "mean_abs_error_c": m["mean_abs_error_c"], "trips": c.trips,
-                         "off_pct": 100.0 * c.off_samples / float(len(trace)),
-                         "energy_wh": m["heater_wh"]})
+                         "mean_abs_error_c": m["mean_abs_error_c"],
+                         "trips": cutout.trips,
+                         "off_pct": 100.0 * float(np.mean(watts < 1e-6)),
+                         #: under the limit itself, not under the limit plus its band: this table is
+                         #: about a safety claim, so the column is the limit and not the switch
+                         "held": bool(m["plate_peak_c"] <= limit_c)})
     return rows
 
 
-def failsafe_table(rows):
-    out = [FAILSAFE_START,
-           '| the probe | the fail-safe window (samples) | it switched | at sample | plate peak (°C)'
-           ' | trips | element off (%) | mean error (°C) |',
-           '| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |']
+def degraded_table(rows):
+    out = [DEGRADED_START,
+           '| the sensor that failed | the degraded mode | window (samples) | plate peak (°C)'
+           ' | under the limit | trips | element off (%) | mean error (°C) |',
+           '| --- | --- | ---: | ---: | --- | ---: | ---: | ---: |']
     for r in rows:
-        out.append('| %s | %s | %s | %s | %.2f | %d | %.1f | %.2f |' % (
-            r["fault"], "off" if r["window"] is None else str(r["window"]),
-            "yes" if r["switched"] else "no",
-            "-" if r["at_sample"] is None else str(r["at_sample"]),
-            r["plate_peak_c"], r["trips"], r["off_pct"], r["mean_abs_error_c"]))
-    return '\n'.join([*out, FAILSAFE_END])
-
-
+        out.append('| %s | %s | %s | %.2f | %s | %d | %.1f | %.2f |' % (
+            r["fault"], "off" if r["window"] is None else "on",
+            "-" if r["window"] is None else str(r["window"]),
+            r["plate_peak_c"], "yes" if r["held"] else "no", r["trips"], r["off_pct"],
+            r["mean_abs_error_c"]))
+    return '\n'.join([*out, DEGRADED_END])
 
 ITERATIONS = (3, 5, 10, 20, 35, 100, 400)
 
@@ -1389,8 +1406,8 @@ SECTIONS = (
      "watchdog.json"),
     ("cutout_vote", "cutout_vote_rows", "cutout_vote_table", VOTE_START, VOTE_END,
      "cutout_vote.json"),
-    ("failsafe", "failsafe_rows", "failsafe_table", FAILSAFE_START, FAILSAFE_END,
-     "failsafe.json"),
+    ("degraded", "degraded_rows", "degraded_table", DEGRADED_START, DEGRADED_END,
+     "degraded.json"),
 )
 
 #: the sections whose rows are a dict of two tables, and which half of it the section prints

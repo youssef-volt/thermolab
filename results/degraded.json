@@ -1,0 +1,222 @@
+[
+  {
+    "fault": "healthy",
+    "window": null,
+    "switched": false,
+    "stopped": false,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 2.4390243902439024,
+    "held": true
+  },
+  {
+    "fault": "healthy",
+    "window": 10,
+    "switched": false,
+    "stopped": false,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 2.4390243902439024,
+    "held": true
+  },
+  {
+    "fault": "healthy",
+    "window": 50,
+    "switched": false,
+    "stopped": false,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 2.4390243902439024,
+    "held": true
+  },
+  {
+    "fault": "healthy",
+    "window": 100,
+    "switched": false,
+    "stopped": false,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 2.4390243902439024,
+    "held": true
+  },
+  {
+    "fault": "probe stuck low",
+    "window": null,
+    "switched": false,
+    "stopped": false,
+    "plate_peak_c": 52.71246619822126,
+    "mean_abs_error_c": 3.888441460946316,
+    "trips": 52,
+    "off_pct": 42.572062084257205,
+    "held": false
+  },
+  {
+    "fault": "probe stuck low",
+    "window": 10,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 48.30988131123204,
+    "mean_abs_error_c": 3.50968484900291,
+    "trips": 0,
+    "off_pct": 1.1086474501108647,
+    "held": true
+  },
+  {
+    "fault": "probe stuck low",
+    "window": 50,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 48.30993519392221,
+    "mean_abs_error_c": 3.4747029840750416,
+    "trips": 0,
+    "off_pct": 1.1086474501108647,
+    "held": true
+  },
+  {
+    "fault": "probe stuck low",
+    "window": 100,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 52.530742005580855,
+    "mean_abs_error_c": 3.1317572115574315,
+    "trips": 6,
+    "off_pct": 4.878048780487805,
+    "held": false
+  },
+  {
+    "fault": "probe stuck high",
+    "window": null,
+    "switched": false,
+    "stopped": false,
+    "plate_peak_c": 22.0,
+    "mean_abs_error_c": 23.880266075388025,
+    "trips": 1,
+    "off_pct": 100.0,
+    "held": true
+  },
+  {
+    "fault": "probe stuck high",
+    "window": 10,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 22.0,
+    "mean_abs_error_c": 23.880266075388025,
+    "trips": 1,
+    "off_pct": 100.0,
+    "held": true
+  },
+  {
+    "fault": "probe stuck high",
+    "window": 50,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 22.0,
+    "mean_abs_error_c": 23.880266075388025,
+    "trips": 1,
+    "off_pct": 100.0,
+    "held": true
+  },
+  {
+    "fault": "probe stuck high",
+    "window": 100,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 22.0,
+    "mean_abs_error_c": 23.880266075388025,
+    "trips": 1,
+    "off_pct": 100.0,
+    "held": true
+  },
+  {
+    "fault": "plate stuck cold",
+    "window": null,
+    "switched": false,
+    "stopped": false,
+    "plate_peak_c": 59.97649270033197,
+    "mean_abs_error_c": 5.875737074622146,
+    "trips": 6,
+    "off_pct": 25.942350332594234,
+    "held": false
+  },
+  {
+    "fault": "plate stuck cold",
+    "window": 10,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 53.827308765517465,
+    "mean_abs_error_c": 2.980097421168597,
+    "trips": 0,
+    "off_pct": 3.5476718403547673,
+    "held": false
+  },
+  {
+    "fault": "plate stuck cold",
+    "window": 50,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 53.827308765517465,
+    "mean_abs_error_c": 2.980097421168597,
+    "trips": 0,
+    "off_pct": 3.5476718403547673,
+    "held": false
+  },
+  {
+    "fault": "plate stuck cold",
+    "window": 100,
+    "switched": true,
+    "stopped": false,
+    "plate_peak_c": 59.97649270033197,
+    "mean_abs_error_c": 3.2225098831813526,
+    "trips": 1,
+    "off_pct": 7.760532150776053,
+    "held": false
+  },
+  {
+    "fault": "both stuck cold",
+    "window": null,
+    "switched": false,
+    "stopped": false,
+    "plate_peak_c": 79.4677163356273,
+    "mean_abs_error_c": 19.698579263357903,
+    "trips": 0,
+    "off_pct": 0.0,
+    "held": false
+  },
+  {
+    "fault": "both stuck cold",
+    "window": 10,
+    "switched": true,
+    "stopped": true,
+    "plate_peak_c": 31.00677135261371,
+    "mean_abs_error_c": 22.85918082077133,
+    "trips": 0,
+    "off_pct": 98.00443458980045,
+    "held": true
+  },
+  {
+    "fault": "both stuck cold",
+    "window": 50,
+    "switched": true,
+    "stopped": true,
+    "plate_peak_c": 48.18335725378065,
+    "mean_abs_error_c": 18.338187294150337,
+    "trips": 0,
+    "off_pct": 89.13525498891353,
+    "held": true
+  },
+  {
+    "fault": "both stuck cold",
+    "window": 100,
+    "switched": true,
+    "stopped": true,
+    "plate_peak_c": 60.603832076021284,
+    "mean_abs_error_c": 13.642614855884908,
+    "trips": 0,
+    "off_pct": 78.04878048780488,
+    "held": false
+  }
+]

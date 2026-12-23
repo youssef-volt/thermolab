@@ -689,21 +689,30 @@ class LeadCompensated:
         return self.inner.update(estimate, target)
 
 
-class FailSafe:
-    """Run on the surviving sensor instead of stopping the cell.
+class DegradedMode:
+    """Keep the cell running on the sensor that still works. This is not a safety device.
 
-    The Limits close by saying that a watchdog which names the faulty sensor would then be able to
-    run on the healthy one, and that this is the part of "no fail-safe path" that is still open.
-    This is that step and nothing more: it watches each channel's own movement, and when one has
-    stopped it feeds the surviving reading into both slots, so the controller keeps a live signal
-    and the cutout keeps a live reading to watch.
+    The watchdog names a channel that has stopped moving, and the OR vote stops the cell whichever
+    way the probe failed. This wrapper is the other choice: it feeds the surviving reading into both
+    slots so the controller keeps a live signal, and the cell keeps making parts on one sensor.
 
-    It is a substitution and not a repair. The two channels are two temperatures - the plate and the
-    load - so a controller running on the plate channel while the load channel is dead holds the
-    plate at the setpoint and the load wherever the difference puts it, and the table it is measured
-    in prices exactly that. ``window`` is how many samples the movement is judged over and
-    ``dead_band_k`` is what counts as movement: the reading noise is 0.15 K, so a live channel moves
-    about 0.21 K sample to sample and a frozen one moves nothing at all.
+    What it is not, and must not be read as:
+
+    - It is not an independent overtemperature trip. It substitutes for the *controller's* input, so
+      it must be wrapped by the cutout and never the other way round: ``Cutout(DegradedMode(...))``
+      leaves the switch watching the raw readings, and ``DegradedMode(Cutout(...))`` would feed the
+      switch a substituted number. If the plate channel is the one that froze, the raw reading is
+      still cold and no temperature limit can see the plate through it - the substitution does not
+      fix that and cannot be made to.
+    - It is not a pattern for a real interlock, and it is not an assurance that the cell is safe
+      while it runs. A real heater's independent trip is a separate sensor and a separate path, and
+      this is a simulation of neither.
+
+    ``window`` is how many samples a channel's movement is judged over and ``dead_band_k`` is what
+    counts as movement: the reading noise is 0.15 K, so a live channel moves about 0.21 K sample to
+    sample and a frozen one moves nothing. When every channel has stopped the wrapper commands
+    nothing at all and raises ``stopped``: with no live information the one thing it will not do is
+    keep heating.
     """
 
     def __init__(self, inner, window=50, dead_band_k=0.02):
@@ -713,6 +722,7 @@ class FailSafe:
         self.history: list[tuple[float, ...]] = []
         self.dead: tuple[int, ...] = ()
         self.switched_at: int | None = None
+        self.stopped = False
         self.samples = 0
 
     def update(self, readings, target):
@@ -728,7 +738,14 @@ class FailSafe:
                 if movement < self.dead_band_k:
                     dead.append(c)
             alive = [c for c in range(len(readings)) if c not in dead]
-            if dead and alive:
+            self.stopped = not alive
+            if self.stopped:
+                #: no channel is measuring anything: command nothing rather than heat on a stale
+                #: number. This is the one case the wrapper refuses to act in.
+                self.dead = tuple(dead)
+                self.samples += 1
+                return 0.0
+            if dead:
                 if self.switched_at is None:
                     self.switched_at = self.samples
                 self.dead = tuple(dead)
@@ -755,7 +772,8 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
 
     ``sensor_fault`` is a sensor that has failed rather than drifted: ``{"channel": 1, "value": 30.0}``
     makes that channel read that number from the first sample on, noise and lag included in the value
-    and nothing else. It is the failure a cutout exists to survive, and the one a cutout on a single
+    and nothing else. A list of those dicts fails more than one channel at once, which is the case a
+    degraded-mode controller has to answer for when every channel has stopped. It is the failure a cutout exists to survive, and the one a cutout on a single
     probe cannot: a probe reading low is a probe that says the load is cold while the plate cooks.
 
     ``readings_out`` is a list to append the two sensor readings to, sample by sample. The trace
@@ -794,7 +812,11 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
         target = 47.0 if ts < 700 else 42.0
         readings = sensor(x) + rng.normal(0, sensor_noise_k, 2)
         if sensor_fault is not None:
-            readings[int(sensor_fault["channel"])] = float(sensor_fault["value"])
+            #: one failed channel, or a list of them: two sensors can fail in the same run, and the
+            #: case where every channel has stopped is one the degraded mode has to answer for
+            faults = sensor_fault if isinstance(sensor_fault, (list, tuple)) else (sensor_fault,)
+            for fault in faults:
+                readings[int(fault["channel"])] = float(fault["value"])
         if readings_out is not None:
             readings_out.append(np.array(readings, dtype=float))
         wanted = control.update(readings, target)

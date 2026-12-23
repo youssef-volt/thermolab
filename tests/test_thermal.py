@@ -735,53 +735,93 @@ class CutoutTests(unittest.TestCase):
                 self.assertIn(line, text)
 
 
-class FailSafeTests(unittest.TestCase):
-    """Running on the sensor that still works, after the watchdog has named the other one."""
+class DegradedModeTests(unittest.TestCase):
+    """Running on the sensor that still works: what it buys, and the safety claim it does not make."""
 
     @classmethod
     def setUpClass(cls):
-        cls.rows = bench.failsafe_rows()
+        cls.rows = bench.degraded_rows()
 
     def _row(self, fault, window):
         return [r for r in self.rows if r["fault"] == fault and r["window"] == window][0]
 
-    def test_the_fail_safe_is_inert_on_a_cell_that_is_healthy(self):
+    def test_the_degraded_mode_is_inert_on_a_cell_that_is_healthy(self):
         """The control: a wrapper that changes a healthy run is a wrapper that is doing something."""
-        off = self._row("none", None)
-        for window in bench.FAILSAFE_WINDOWS:
-            row = self._row("none", window)
-            self.assertFalse(row["switched"], row)
+        off = self._row("healthy", None)
+        for window in bench.DEGRADED_WINDOWS:
+            row = self._row("healthy", window)
+            self.assertFalse(row["switched"] or row["stopped"], row)
             self.assertEqual(row["plate_peak_c"], off["plate_peak_c"], row)
             self.assertEqual(row["mean_abs_error_c"], off["mean_abs_error_c"], row)
 
     def test_a_stuck_low_probe_no_longer_costs_the_run(self):
-        off = self._row("stuck low", None)
-        on = self._row("stuck low", 50)
+        off, on = self._row("probe stuck low", None), self._row("probe stuck low", 50)
         self.assertGreater(off["trips"], 20, off)
-        self.assertTrue(on["switched"], on)
         self.assertEqual(on["trips"], 0, on)
         self.assertLess(on["plate_peak_c"], off["plate_peak_c"] - 4.0, (off, on))
 
-    def test_and_a_stuck_high_probe_no_longer_stops_the_cell(self):
-        off = self._row("stuck high", None)
-        on = self._row("stuck high", 50)
-        self.assertGreater(off["off_pct"], 99.0, off)
-        self.assertLess(on["off_pct"], 20.0, on)
-        self.assertGreater(on["plate_peak_c"], off["plate_peak_c"] + 20.0, (off, on))
-        self.assertLess(on["mean_abs_error_c"], off["mean_abs_error_c"] - 15.0, (off, on))
+    def test_a_stuck_high_probe_still_stops_the_cell_because_the_trip_is_not_its_to_override(self):
+        """The cutout is outside the wrapper, so the raw reading reaches it whatever is substituted."""
+        off, on = self._row("probe stuck high", None), self._row("probe stuck high", 50)
+        for key in ("trips", "plate_peak_c", "mean_abs_error_c", "off_pct"):
+            self.assertEqual(on[key], off[key], (key, off, on))
+        self.assertGreater(on["off_pct"], 99.0, on)
 
-    def test_the_window_is_the_latency_and_the_latency_is_what_it_costs(self):
-        short, long = self._row("stuck high", 10), self._row("stuck high", 100)
-        self.assertLess(short["at_sample"], long["at_sample"], (short, long))
-        # a longer window means longer on the wrong probe, which the mean error carries
-        self.assertLess(short["mean_abs_error_c"], long["mean_abs_error_c"] - 3.0, (short, long))
-        # and at a hundred samples the stuck-low plate gets far enough to trip the switch
-        self.assertGreater(self._row("stuck low", 100)["trips"], 0)
+    def test_a_frozen_plate_channel_is_a_hole_this_does_not_fill(self):
+        """The case the section exists to publish: the wrapper silences the trip and the plate cooks."""
+        off, on = self._row("plate stuck cold", None), self._row("plate stuck cold", 50)
+        self.assertGreater(off["trips"], 0, off)
+        self.assertEqual(on["trips"], 0, on)
+        self.assertFalse(on["held"], on)
+        self.assertGreater(on["plate_peak_c"], bench.VOTE_LIMIT_C + 1.0, on)
 
-    def test_the_readme_quotes_the_fail_safe_table(self):
+    def test_with_every_channel_frozen_it_commands_nothing(self):
+        off, on = self._row("both stuck cold", None), self._row("both stuck cold", 10)
+        self.assertTrue(on["stopped"], on)
+        self.assertGreater(off["plate_peak_c"], 70.0, off)
+        self.assertLess(on["plate_peak_c"], off["plate_peak_c"] - 40.0, (off, on))
+        self.assertGreater(on["off_pct"], 90.0, on)
+
+    def test_the_readme_quotes_the_degraded_table(self):
         readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
-        for line in bench.failsafe_table(self.rows).splitlines():
+        for line in bench.degraded_table(self.rows).splitlines():
             self.assertIn(line, readme, line)
+
+    def test_and_the_readme_does_not_call_it_a_fail_safe(self):
+        """It is degraded-mode control: the wording is the safety claim, so it is checked."""
+        readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
+        section = readme.split("## Degraded-mode control", 1)[1].split("\n## ", 1)[0]
+        self.assertNotIn("fail-safe", section.lower(), section[:200])
+        self.assertIn("not an independent overtemperature trip", section)
+
+
+class SuiteCountTests(unittest.TestCase):
+    """The README's own count of this suite, held to the suite.
+
+    The line said 102 tests over sixteen classes when the file had 106 over seventeen, and it went
+    stale twice in one day as classes were added. A number about the code that the code can produce is
+    not something to retype, so this reads the line and counts what unittest loads.
+    """
+
+    def test_the_readme_count_is_the_suite_it_describes(self):
+        import re
+        import tests.test_thermal as suite
+        readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
+        m = re.search(r"The suite is (\d+) tests over (\w+) classes", readme)
+        self.assertIsNotNone(m, readme[:400])
+        count = unittest.defaultTestLoader.loadTestsFromModule(suite).countTestCases()
+        classes = [n for n, v in vars(suite).items()
+                   if isinstance(v, type) and issubclass(v, unittest.TestCase)
+                   and v.__module__ == suite.__name__]
+        self.assertEqual(int(m.group(1)), count, m.group(0))
+        self.assertEqual(m.group(2), _word(len(classes)), (m.group(0), len(classes)))
+
+
+def _word(n: int) -> str:
+    words = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+             "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
+             "eighteen", "nineteen", "twenty")
+    return words[n] if n < len(words) else str(n)
 
 
 class MinOnTests(unittest.TestCase):

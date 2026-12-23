@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 111 tests over eighteen classes and takes about two and a half minutes together, which is
+The suite is 114 tests over nineteen classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -1051,58 +1051,79 @@ a healthy run and a disagreement band cannot be the test - the movement is. What
 reading that has stopped, which is the failure modelled here. A sensor that is alive and wrong would
 still pass it, and that one needs a comparison against the model rather than against the other channel.
 
-## The fail-safe path: run on the sensor that still works
+## Degraded-mode control: run on the sensor that still works, and what that is not
 
 The watchdog section ends by naming what the Limits leave open. The two channels disagree by 45 K in
 the stuck-low case and 33 K in the stuck-high one, the watchdog names the faulty one, and the step
-after naming it - running the cell on the healthy channel instead of stopping it - was not there.
-`thermal.FailSafe` is that step: it watches each channel's own movement over a window of samples,
-and when one has stopped it feeds the surviving reading into both slots, so the controller keeps a
-live signal and the cutout keeps a live reading to watch. Nothing is repaired; the cell is kept
-running on the sensor that still measures something.
+after naming it - keeping the cell running on the healthy channel instead of stopping it - was not
+there. `thermal.DegradedMode` is that step: it watches each channel's own movement over a window of
+samples, and when one has stopped it feeds the surviving reading into both slots so the controller
+keeps a live signal. Nothing is repaired and nothing is assured.
+
+It is not an independent overtemperature trip, and it must not be read as one or copied into a real
+interlock. The substitution is for the *controller's* input only, which is why the switch is wrapped
+around it and never inside it: `Cutout(DegradedMode(...))` leaves the cutout watching the raw
+readings, so a substituted number can never talk it out of tripping, and a probe stuck at 80 C still
+stops the cell in every row below. What the substitution cannot do is see a channel that has frozen:
+if the plate sensor is the one that stopped, the plate's own reading is still cold, no temperature
+limit can reach the plate through it, and the degraded controller keeps running on the load channel
+with the plate above its limit. That row is in the table because it is the failure this design does
+not cover.
 
 ```bash
-python3 bench.py --only failsafe
+python3 bench.py --only degraded
 ```
 ```
-<!-- failsafe:start -->
-| the probe | the fail-safe window (samples) | it switched | at sample | plate peak (°C) | trips | element off (%) | mean error (°C) |
-| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
-| none | off | no | - | 51.49 | 0 | 0.0 | 2.34 |
-| none | 10 | no | - | 51.49 | 0 | 0.0 | 2.34 |
-| none | 25 | no | - | 51.49 | 0 | 0.0 | 2.34 |
-| none | 50 | no | - | 51.49 | 0 | 0.0 | 2.34 |
-| none | 100 | no | - | 51.49 | 0 | 0.0 | 2.34 |
-| stuck low | off | no | - | 52.71 | 52 | 42.6 | 3.89 |
-| stuck low | 10 | yes | 9 | 48.31 | 0 | 0.0 | 3.51 |
-| stuck low | 25 | yes | 24 | 48.31 | 0 | 0.0 | 3.51 |
-| stuck low | 50 | yes | 49 | 48.31 | 0 | 0.0 | 3.47 |
-| stuck low | 100 | yes | 99 | 52.53 | 6 | 3.8 | 3.13 |
-| stuck high | off | no | - | 22.00 | 1 | 100.0 | 23.88 |
-| stuck high | 10 | yes | 9 | 48.31 | 1 | 2.0 | 3.98 |
-| stuck high | 25 | yes | 24 | 48.31 | 1 | 5.3 | 4.76 |
-| stuck high | 50 | yes | 49 | 48.31 | 1 | 10.9 | 6.05 |
-| stuck high | 100 | yes | 99 | 48.28 | 1 | 22.0 | 8.65 |
-<!-- failsafe:end -->
+<!-- degraded:start -->
+| the sensor that failed | the degraded mode | window (samples) | plate peak (°C) | under the limit | trips | element off (%) | mean error (°C) |
+| --- | --- | ---: | ---: | --- | ---: | ---: | ---: |
+| healthy | off | - | 51.49 | yes | 0 | 2.4 | 2.34 |
+| healthy | on | 10 | 51.49 | yes | 0 | 2.4 | 2.34 |
+| healthy | on | 50 | 51.49 | yes | 0 | 2.4 | 2.34 |
+| healthy | on | 100 | 51.49 | yes | 0 | 2.4 | 2.34 |
+| probe stuck low | off | - | 52.71 | no | 52 | 42.6 | 3.89 |
+| probe stuck low | on | 10 | 48.31 | yes | 0 | 1.1 | 3.51 |
+| probe stuck low | on | 50 | 48.31 | yes | 0 | 1.1 | 3.47 |
+| probe stuck low | on | 100 | 52.53 | no | 6 | 4.9 | 3.13 |
+| probe stuck high | off | - | 22.00 | yes | 1 | 100.0 | 23.88 |
+| probe stuck high | on | 10 | 22.00 | yes | 1 | 100.0 | 23.88 |
+| probe stuck high | on | 50 | 22.00 | yes | 1 | 100.0 | 23.88 |
+| probe stuck high | on | 100 | 22.00 | yes | 1 | 100.0 | 23.88 |
+| plate stuck cold | off | - | 59.98 | no | 6 | 25.9 | 5.88 |
+| plate stuck cold | on | 10 | 53.83 | no | 0 | 3.5 | 2.98 |
+| plate stuck cold | on | 50 | 53.83 | no | 0 | 3.5 | 2.98 |
+| plate stuck cold | on | 100 | 59.98 | no | 1 | 7.8 | 3.22 |
+| both stuck cold | off | - | 79.47 | no | 0 | 0.0 | 19.70 |
+| both stuck cold | on | 10 | 31.01 | yes | 0 | 98.0 | 22.86 |
+| both stuck cold | on | 50 | 48.18 | yes | 0 | 89.1 | 18.34 |
+| both stuck cold | on | 100 | 60.60 | no | 0 | 78.0 | 13.64 |
+<!-- degraded:end -->
 ```
 
-The healthy rows are the control and are identical at every window: the wrapper does nothing to a
-cell that is fine, and a false switch would show up there first, since a live channel moves about
-0.21 K a sample against the 0.02 K dead band. The stuck-low rows are what the OR vote was losing -
-without the fail-safe the plate peaks at 52.71 C behind 52 trips with the element off 42.6% of the
-run, and with it the peak is 48.31 C, the switch never fires, and the mean error falls as well
-because the cell is not being interrupted. The stuck-high rows are what the vote cost in production:
-22.00 C and the element off for the whole run without the fail-safe, and a running cell with it, at a
-cost that is visible in the mean error - the time spent on the wrong probe before the window filled.
+The healthy rows are the control and are identical with the wrapper off and on at every window, which
+is what makes the rest readable: a live channel moves about 0.21 K a sample against a 0.02 K dead
+band, and a false switch would show up there first. The probe-stuck-low rows are what the OR vote was
+losing - 52 trips and the element off 42.6% of the run at a 52.71 C peak without the wrapper, and no
+trips at all with it, at a plate peak of 48.31 C - and the window is the latency, so a hundred
+samples lets the plate reach 52.53 C and trip six times before the wrapper acts.
 
-The window is therefore the whole trade and the table prices both ends of it: at a hundred samples a
-stuck-low probe lets the plate reach 52.53 C and trips the switch six times before the fail-safe acts,
-while ten samples catches both faults before the plate has moved and still shows no false switch on
-the healthy cell. What the fail-safe does not do is repair the sensor, and the substitution has a
-price the mean error carries: the controller runs on the plate channel while the load channel is
-dead, so the load sits at whatever the plate-to-load difference puts it. A sensor that is alive and
-wrong passes this, exactly as it passes the watchdog, and that one still needs a comparison against
-the model.
+The probe-stuck-high rows are identical with the wrapper off and on, and that is the point: the raw
+cutout sees 80 C, trips, and holds the element off for the whole run. The degraded controller does not
+get to save that cell, because the trip is not its to override.
+
+The last two groups are the ones the section exists for. With the plate channel frozen cold and the
+load channel live, the plate reaches 59.98 C with the wrapper off and 53.83 C with it, and the trips
+go from six to none - the wrapper has made the trip silent while the plate sits 1.83 K above the
+limit. That is a degraded mode doing its job and an interlock not existing, and the two are different
+things. With both channels frozen the wrapper is the only thing that helps: the element heats on a
+cold reading without it and the plate reaches 79.47 C, while with it the controller commands nothing
+at all once no channel is moving, and the plate peak falls to 31.01 C at a ten-sample window and
+60.60 C at a hundred, so even here the latency is the price.
+
+What this is not: a safety function, a validated interlock, or a statement about any real heater. It
+is a simulation of one thermal model with two simulated sensors, and what it shows is a control
+trade-off and the exact shape of the hole a real design has to fill with a separate sensor and a
+separate trip path.
 
 ## Limits
 
@@ -1180,13 +1201,15 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   now (`watchdog_rows`, the subsection above): a channel that has stopped moving is a channel
   that has failed, and it names the probe in both stuck cases while staying silent on a healthy
   run. It catches a frozen reading, not a wrong one - a sensor that is alive and biased still
-  needs a comparison against the model, and that watchdog is the one still absent. The fail-safe path
-  is in now (`failsafe_rows`, the section above): with the faulty channel named, `thermal.FailSafe`
-  feeds the surviving reading into both slots so the cell keeps running instead of latching off, and
-  the section prices it - a stuck-low probe that cost 52 trips and 42.6% of the run with the element
-  off becomes zero trips and a 48.31 C peak, a stuck-high probe that stopped the cell at 22.00 C
-  becomes a running cell, and the window it judges movement over is the trade: a hundred samples is
-  slow enough to let the plate reach 52.53 C before it acts, ten catches both faults before the plate
-  moves and shows no false switch on a healthy cell at 0.15 K of noise. What is still absent is the
-  watchdog for a sensor that is alive and wrong, and a cell whose controller can be told which
-  channel to trust rather than having one substituted for the other.
+  needs a comparison against the model, and that watchdog is the one still absent. Degraded-mode control
+  is in now (`degraded_rows`, the section above), and it is control and not safety: with the faulty
+  channel named, `thermal.DegradedMode` feeds the surviving reading into the controller's slots so the
+  cell keeps running, wrapped inside the cutout so the raw readings still reach the switch - a
+  stuck-low probe that cost 52 trips and 42.6% of the run with the element off becomes zero trips and
+  a 48.31 C peak, a probe stuck at 80 C still stops the cell because the raw trip fires first, and
+  with both channels frozen the wrapper commands nothing at all rather than heat on a stale number
+  (79.47 C without it, 31.01 C at a ten-sample window). What it does not do is preserve an
+  independent plate limit: with the plate channel frozen cold the plate reaches 53.83 C and nothing
+  trips, because a temperature limit cannot see through a reading that has stopped. That is a hole a
+  real design fills with a separate sensor and a separate trip path, and this simulation is not one.
+  What is still absent is the watchdog for a sensor that is alive and wrong.
