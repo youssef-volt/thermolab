@@ -624,18 +624,22 @@ class Cutout:
     what the limit is for and the probe is what the cutout can see.
     """
 
-    def __init__(self, inner, limit_c=60.0, hysteresis_c=2.0, channel=1):
+    def __init__(self, inner, limit_c=60.0, hysteresis_c=2.0, channel=1, channels=None):
         self.inner = inner
         self.limit_c = float(limit_c)
         self.hysteresis_c = float(hysteresis_c)
         self.channel = int(channel)
+        #: the readings this switch watches. One channel is the default and is what every published
+        #: table uses; more than one is a voted cutout, and it takes the highest of them, because a
+        #: safety switch that a single stuck-low probe can blind is not a safety switch
+        self.channels = tuple(int(c) for c in (channels if channels is not None else (channel,)))
         self.tripped = False
         self.trips = 0
         self.off_samples = 0
 
     def update(self, readings, target):
         wanted = self.inner.update(readings, target)
-        sensed = float(readings[self.channel])
+        sensed = float(max(readings[c] for c in self.channels))
         if self.tripped:
             if sensed <= self.limit_c - self.hysteresis_c:
                 self.tripped = False
@@ -687,7 +691,7 @@ class LeadCompensated:
 
 def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
              actuator_delay_s=0.0, command_lead_tau_s=0.0, proportion_period_s=0.0,
-             min_on_s=0.0, sensor_noise_k=0.15, plant_override=None):
+             min_on_s=0.0, sensor_noise_k=0.15, plant_override=None, sensor_fault=None):
     """Same noisy sensors and disturbances for all controllers within a paired trial.
 
     ``proportion_period_s`` switches the element on a duty cycle of that window instead of handing it
@@ -696,6 +700,11 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
     ``sensor_noise_k`` is the standard deviation of the reading noise on both channels, K. Every
     published table uses 0.15 K and nothing above it; the sweep that prices the choice is in the
     README, and it exists because the noise is what a derivative acts on.
+
+    ``sensor_fault`` is a sensor that has failed rather than drifted: ``{"channel": 1, "value": 30.0}``
+    makes that channel read that number from the first sample on, noise and lag included in the value
+    and nothing else. It is the failure a cutout exists to survive, and the one a cutout on a single
+    probe cannot: a probe reading low is a probe that says the load is cold while the plate cooks.
 
     ``command_lead_tau_s`` pre-shapes the controller's own output before the actuator sees it: the
     heater's first-order lag has the same exact inverse as the probe's, so a command of
@@ -728,6 +737,8 @@ def simulate(controller, scenario, seed=0, sensor_tau_s=0.0, actuator_tau_s=0.0,
     for k, ts in enumerate(t):
         target = 47.0 if ts < 700 else 42.0
         readings = sensor(x) + rng.normal(0, sensor_noise_k, 2)
+        if sensor_fault is not None:
+            readings[int(sensor_fault["channel"])] = float(sensor_fault["value"])
         wanted = control.update(readings, target)
         if command_lead_tau_s > 0.0:
             if prev_wanted is not None:

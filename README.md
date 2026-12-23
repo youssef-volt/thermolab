@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 97 tests over fifteen classes and takes about two and a half minutes together, which is
+The suite is 102 tests over sixteen classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -961,6 +961,61 @@ probe, and it fires four times, holds the element off for a quarter of the run, 
 error, and the plate still peaks at 55.39 C. A probe-driven cutout is either silent or harmful, and it
 is protection in neither case.
 
+## What the cutout is worth when the probe has failed
+
+The cutout above is a switch on one reading, and the Limits close by saying this is still not
+firmware: no watchdog, no independent sensor, no fail-safe path. The first of those three is the one a
+simulation can answer, and it is not a second piece of code, it is a second reading. A probe that fails
+low is a probe that tells the switch the load is cold while the plate cooks, and a cutout that trusts
+it is not a cutout. `thermal.simulate(sensor_fault=...)` sticks a channel at a value, so the failure
+here is a sensor that has failed rather than drifted, and `Cutout(channels=(0, 1))` takes the highest
+reading it is given - an OR vote, which is what an over-temperature trip is, since either sensor
+reading high is reason enough to cut the element.
+
+```bash
+python3 bench.py --only cutout_vote
+```
+```
+<!-- cutout_vote:start -->
+| the cutout watches | the probe | plate peak (°C) | the plate is held | trips | element off (%) | mean error (°C) |
+| --- | --- | ---: | --- | ---: | ---: | ---: |
+| probe | none | 51.49 | yes | 0 | 0.0 | 2.34 |
+| probe | stuck low | 75.17 | no | 0 | 0.0 | 17.03 |
+| plate | none | 51.49 | yes | 0 | 0.0 | 2.34 |
+| plate | stuck low | 52.71 | yes | 52 | 42.6 | 3.89 |
+| probe or plate | none | 51.49 | yes | 0 | 0.0 | 2.34 |
+| probe or plate | stuck low | 52.71 | yes | 52 | 42.6 | 3.89 |
+| probe or plate | stuck high | 22.00 | yes | 1 | 100.0 | 23.88 |
+<!-- cutout_vote:end -->
+```
+
+The two rows that matter are the first and the second. With a healthy probe the cutout on the probe is
+adequate for this run: the plate peaks at 51.49 C, under the 52 C limit, and the switch never fires.
+Stick that same probe at 30 C and it never fires either, and the plate goes to 75.17 C with the element
+at full command the whole way - 23 K past the limit, and a mean load error of 17.03 C, because a
+controller with a probe that reads cold is a controller that heats. That is the failure a cutout on one
+sensor cannot survive, and it is not a tuning problem: the information was wrong.
+
+A sensor on the plate does survive it. The third and fourth rows watch channel 0, and the fourth is the
+same stuck probe as the second: the plate peak is 52.71 C, held, at 52 trips and the element off 42.6%
+of the run, with a mean error of 3.89 C. That is a switch doing its job on the only temperature the
+limit is about, and the price is the chatter and the lost time - the element is off for two fifths of a
+run that never needed to be interrupted.
+
+The last two rows are the OR vote, which is what a second sensor on the plate buys without a decision
+about which one to trust. With the probe stuck low it is exactly the plate row, as it must be, since
+the vote takes the highest. With the probe stuck high - 80 C, a probe that has failed the other way -
+it trips once and holds the element off for the whole run: the plate peaks at 22.00 C, the load never
+reaches setpoint, and the mean error is 23.88 C. So the vote converts a sensor failure into a stopped
+cell whichever way the sensor fails, which is the right failure for a heater and is a production cost
+rather than a safety one.
+
+What is still absent is the step a real design takes next: the two channels disagree by 45 K in the
+stuck-low case and by 33 K in the stuck-high one, and nothing here looks at the disagreement. A
+watchdog that compares them would name the faulty sensor instead of stopping the cell, and would then
+be able to run on the healthy one. That is a decision about a cell this file does not model, and it is
+the part of "no fail-safe path" that is still open.
+
 What would protect is the plate's own temperature, and the last four rows price that: a cutout on the
 plate at 49 C holds the peak at 49.55 C with a fast sensor and 53.64 C with a 30 s one, at 3.4 K of
 mean error and about 30% of the run off. The limit holds to within a kelvin when the sensor is fast
@@ -1035,4 +1090,9 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   silent - a 52 C limit never fires while the plate peaks at 55.39 C - or harmful, 47.5 C firing four
   times and holding the element off for a quarter of the run while leaving the plate at the same
   55.39 C. On the plate it holds: 49.55 C under a 49 C limit with a fast sensor, 53.64 C with a 30 s
-  one. This is still not firmware: no watchdog, no independent sensor, no fail-safe path.
+  one. This is still not firmware: no watchdog, no independent sensor, no fail-safe path - and the first of
+  those three is now priced (`cutout_vote`, the section above): a probe stuck at 30 C leaves a cutout on
+  that probe silent while the plate reaches 75.17 C, a sensor on the plate holds it at 52.71 C at 42.6%
+  of the run with the element off, and an OR vote converts a probe stuck at 80 C into a stopped cell
+  (22.00 C, never at setpoint). What is still absent is the watchdog that compares the two channels
+  instead of voting them, so a failed sensor names itself rather than stopping the plant.

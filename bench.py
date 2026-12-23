@@ -1100,6 +1100,85 @@ def cutout_table(rows):
 
 
 
+VOTE_START = '<!-- cutout_vote:start -->'
+VOTE_END = '<!-- cutout_vote:end -->'
+
+#: the cutout's own limit, °C, and the band it re-arms on. The plate is what the limit is for; 52 is
+#: under the 55.4 the plate reaches unguarded and over the 49.6 a plate cutout holds it to.
+VOTE_LIMIT_C = 52.0
+VOTE_HYSTERESIS_C = 2.0
+#: a probe that has failed, K: the load channel reads this from the first sample on. 30 is a probe
+#: that says the load is cold, which is the failure that blinds a cutout; 80 is one that says it is
+#: hot, which is the failure that costs production instead.
+VOTE_STUCK_LOW_C = 30.0
+VOTE_STUCK_HIGH_C = 80.0
+
+#: (what the cutout watches, the fault, the channels it reads)
+VOTE_CASES = (
+    ("probe", None, (1,)),
+    ("probe", "stuck low", (1,)),
+    ("plate", None, (0,)),
+    ("plate", "stuck low", (0,)),
+    ("probe or plate", None, (0, 1)),
+    ("probe or plate", "stuck low", (0, 1)),
+    ("probe or plate", "stuck high", (0, 1)),
+)
+
+
+def cutout_vote_rows(scenario="nominal", seed=0, limit_c=VOTE_LIMIT_C,
+                     hysteresis_c=VOTE_HYSTERESIS_C, cases=VOTE_CASES):
+    """What a cutout is worth when the sensor it trusts has failed, which is the case it exists for.
+
+    The section above prices a cutout against the temperature it can see, and the Limits close by
+    saying this is still not firmware: no watchdog, no independent sensor, no fail-safe path. The
+    first of those three is the one a simulation can answer, because it is not about a second piece
+    of code but about a second reading: a cutout on one probe is only as good as that probe, and a
+    probe that fails low is a probe that tells the switch the load is cold while the plate cooks.
+
+    ``thermal.simulate(sensor_fault=...)`` sticks a channel at a value, so the failure is a sensor
+    that has failed rather than drifted, and ``Cutout(channels=(0, 1))`` is a switch that takes the
+    highest reading it is given - an OR vote, which is what a heater's over-temperature trip is,
+    since either sensor reading high is reason enough to cut the element.
+    """
+    import thermal
+    rows = []
+    for watches, fault, channels in cases:
+        value = None
+        if fault == "stuck low":
+            value = VOTE_STUCK_LOW_C
+        elif fault == "stuck high":
+            value = VOTE_STUCK_HIGH_C
+        made = {}
+
+        def factory(channels=channels):
+            made['c'] = thermal.Cutout(thermal.MPC(), limit_c, hysteresis_c, channels=channels)
+            return made['c']
+
+        sensor_fault = None if value is None else {"channel": 1, "value": value}
+        trace = thermal.simulate(factory, scenario, seed, sensor_fault=sensor_fault)
+        m = thermal.metrics(trace)
+        c = made['c']
+        rows.append({"watches": watches, "fault": fault or "none", "channels": list(channels),
+                     "limit_c": limit_c, "plate_peak_c": m["plate_peak_c"],
+                     "mean_abs_error_c": m["mean_abs_error_c"], "trips": c.trips,
+                     "off_pct": 100.0 * c.off_samples / float(len(trace)),
+                     "held": bool(m["plate_peak_c"] <= limit_c + hysteresis_c),
+                     "energy_wh": m["heater_wh"]})
+    return rows
+
+
+def cutout_vote_table(rows):
+    out = [VOTE_START,
+           '| the cutout watches | the probe | plate peak (°C) | the plate is held | trips'
+           ' | element off (%) | mean error (°C) |',
+           '| --- | --- | ---: | --- | ---: | ---: | ---: |']
+    for r in rows:
+        out.append('| %s | %s | %.2f | %s | %d | %.1f | %.2f |' % (
+            r["watches"], r["fault"], r["plate_peak_c"], "yes" if r["held"] else "no",
+            r["trips"], r["off_pct"], r["mean_abs_error_c"]))
+    return '\n'.join([*out, VOTE_END])
+
+
 ITERATIONS = (3, 5, 10, 20, 35, 100, 400)
 
 
@@ -1178,6 +1257,8 @@ SECTIONS = (
     ("convection", "convection_rows", "convection_table", CONV_START, CONV_END, "convection.json"),
     ("horizon", "horizon_rows", "horizon_table", HORIZON_START, HORIZON_END, "horizon.json"),
     ("iterations", "iteration_rows", "iteration_table", ITER_START, ITER_END, "iterations.json"),
+    ("cutout_vote", "cutout_vote_rows", "cutout_vote_table", VOTE_START, VOTE_END,
+     "cutout_vote.json"),
 )
 
 #: the sections whose rows are a dict of two tables, and which half of it the section prints

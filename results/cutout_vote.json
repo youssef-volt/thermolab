@@ -1,0 +1,103 @@
+[
+  {
+    "watches": "probe",
+    "fault": "none",
+    "channels": [
+      1
+    ],
+    "limit_c": 52.0,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 0.0,
+    "held": true,
+    "energy_wh": 12.306256933729244
+  },
+  {
+    "watches": "probe",
+    "fault": "stuck low",
+    "channels": [
+      1
+    ],
+    "limit_c": 52.0,
+    "plate_peak_c": 75.17335031080256,
+    "mean_abs_error_c": 17.028130938978002,
+    "trips": 0,
+    "off_pct": 0.0,
+    "held": false,
+    "energy_wh": 20.905263348675646
+  },
+  {
+    "watches": "plate",
+    "fault": "none",
+    "channels": [
+      0
+    ],
+    "limit_c": 52.0,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 0.0,
+    "held": true,
+    "energy_wh": 12.306256933729244
+  },
+  {
+    "watches": "plate",
+    "fault": "stuck low",
+    "channels": [
+      0
+    ],
+    "limit_c": 52.0,
+    "plate_peak_c": 52.71246619822126,
+    "mean_abs_error_c": 3.888441460946316,
+    "trips": 52,
+    "off_pct": 42.572062084257205,
+    "held": true,
+    "energy_wh": 13.616666666666667
+  },
+  {
+    "watches": "probe or plate",
+    "fault": "none",
+    "channels": [
+      0,
+      1
+    ],
+    "limit_c": 52.0,
+    "plate_peak_c": 51.49070022499629,
+    "mean_abs_error_c": 2.3436527601113553,
+    "trips": 0,
+    "off_pct": 0.0,
+    "held": true,
+    "energy_wh": 12.306256933729244
+  },
+  {
+    "watches": "probe or plate",
+    "fault": "stuck low",
+    "channels": [
+      0,
+      1
+    ],
+    "limit_c": 52.0,
+    "plate_peak_c": 52.71246619822126,
+    "mean_abs_error_c": 3.888441460946316,
+    "trips": 52,
+    "off_pct": 42.572062084257205,
+    "held": true,
+    "energy_wh": 13.616666666666667
+  },
+  {
+    "watches": "probe or plate",
+    "fault": "stuck high",
+    "channels": [
+      0,
+      1
+    ],
+    "limit_c": 52.0,
+    "plate_peak_c": 22.0,
+    "mean_abs_error_c": 23.880266075388025,
+    "trips": 1,
+    "off_pct": 100.0,
+    "held": true,
+    "energy_wh": 0.0
+  }
+]

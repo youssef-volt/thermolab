@@ -865,3 +865,53 @@ class BenchSectionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class CutoutVoteTests(unittest.TestCase):
+    """The cutout against a sensor that has failed, which is the case it exists for."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.cutout_vote_rows()
+
+    def _row(self, watches, fault):
+        return [r for r in self.rows if r["watches"] == watches and r["fault"] == fault][0]
+
+    def test_a_stuck_low_probe_blinds_a_cutout_that_trusts_it(self):
+        healthy = self._row("probe", "none")
+        stuck = self._row("probe", "stuck low")
+        self.assertEqual(stuck["trips"], 0, stuck)
+        self.assertEqual(stuck["off_pct"], 0.0, stuck)
+        # and the plate goes past the limit by more than any tuning could excuse
+        self.assertGreater(stuck["plate_peak_c"], stuck["limit_c"] + 20.0, stuck)
+        self.assertGreater(stuck["plate_peak_c"], healthy["plate_peak_c"] + 20.0, stuck)
+
+    def test_a_sensor_on_the_plate_survives_the_same_failure(self):
+        healthy = self._row("plate", "none")
+        stuck = self._row("plate", "stuck low")
+        self.assertLessEqual(stuck["plate_peak_c"], stuck["limit_c"] + 2.0, stuck)
+        self.assertTrue(stuck["held"], stuck)
+        self.assertGreater(stuck["trips"], 0, stuck)
+        # and it costs the run: the element is held off for a large part of it
+        self.assertGreater(stuck["off_pct"], 20.0, stuck)
+        self.assertAlmostEqual(healthy["plate_peak_c"], healthy["limit_c"] - 0.51, places=2)
+
+    def test_the_vote_costs_nothing_when_nothing_has_failed(self):
+        peaks = [self._row(w, "none")["plate_peak_c"] for w in ("probe", "plate", "probe or plate")]
+        self.assertEqual(max(peaks) - min(peaks), 0.0, peaks)
+        self.assertTrue(all(self._row(w, "none")["trips"] == 0 for w in
+                            ("probe", "plate", "probe or plate")))
+
+    def test_a_probe_stuck_high_stops_the_cell_rather_than_cooking_it(self):
+        high = self._row("probe or plate", "stuck high")
+        self.assertTrue(high["held"], high)
+        self.assertGreater(high["off_pct"], 99.0, high)
+        self.assertLess(high["plate_peak_c"], 30.0, high)
+        # and the OR vote is the plate row when the probe reads low, as an OR must be
+        self.assertAlmostEqual(self._row("probe or plate", "stuck low")["plate_peak_c"],
+                               self._row("plate", "stuck low")["plate_peak_c"], places=2)
+
+    def test_the_readme_quotes_the_vote_table(self):
+        readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
+        for line in bench.cutout_vote_table(self.rows).splitlines():
+            self.assertIn(line, readme, line)
