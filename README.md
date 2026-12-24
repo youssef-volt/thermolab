@@ -1261,7 +1261,7 @@ there is 14.6 K, which is the model's error and not a reading.
 
 That 14.6 K is the price of the way this estimator is built. It takes no correction from the
 readings, so its error is the integral of the model's error over the whole run: the model heats up
-faster during the 900 s warm-up at half the loss, and nothing pulls it back afterwards. Feeding the
+faster during the first 450 s at half the loss, and nothing pulls it back afterwards. Feeding the
 plate's innovation back into the state bounds it, and the third table is that gain swept at the worst
 model. At a gain of 0.02, which is a 100 s time constant at a 2 s sample, the shared part halves to
 7.7 K and all three faults are still named. At 0.1 it is 2.7 K and at 0.3 it is 1.2 K, and by then the
