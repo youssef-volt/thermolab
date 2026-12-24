@@ -1457,6 +1457,136 @@ def measure_rows():
     return measure()[0]
 
 
+#: the section that closes the Limits' last omission: which channel is the biased one
+RESID_START = '<!-- residual:start -->'
+RESID_END = '<!-- residual:end -->'
+
+#: the faults the residual test is asked about: the biases the band above is asked about, plus the
+#: small ones, because a residual is averaged over a run and does not have to fight the noise
+RESIDUAL_CASES = (("none", None, 0.0), ("probe +1 K", 1, 1.0), ("probe +2 K", 1, 2.0),
+                  ("probe +5 K", 1, 5.0), ("plate +1 K", 0, 1.0), ("plate +2 K", 0, 2.0),
+                  ("plate +5 K", 0, 5.0))
+
+#: how wrong the model's loss coefficients can be, x nominal - the coefficient the Limits say nobody
+#: measures, swept over the factor of four either side of it that a datasheet and a surface finish
+#: between them can produce
+RESIDUAL_MODEL_SCALES = (0.5, 1.0, 1.5, 2.0)
+
+#: the observer's correction gain per sample, K of innovation turned into K of state: 0 is the
+#: open-loop simulator, and 1 would follow the plate reading exactly
+RESIDUAL_GAINS = (0.0, 0.02, 0.1, 0.3)
+
+#: what counts as a disagreement rather than a residual, K
+RESIDUAL_THRESHOLD_K = 0.5
+
+#: the three faults the gain is swept on: nothing, a probe 2 K high, a plate 2 K high
+RESIDUAL_GAIN_CASES = (("none", None, 0.0), ("probe +2 K", 1, 2.0), ("plate +2 K", 0, 2.0))
+
+
+def _model_trajectory(model, trace, readings=None, gain=0.0):
+    """What the model says the two nodes are, sample by sample, given the command the cell received.
+
+    The model is stepped with the watts the plant actually got and the ambient it actually saw, from
+    the same initial state. With ``gain`` at zero it takes no correction from the readings at all,
+    which is what leaves a residual to look at, and its error is the integral of the model's error
+    over the run. With a gain it is an observer: the plate's innovation is fed back into the plate
+    state, and the load follows through the coupling.
+    """
+    _t, _target, _plate, _load, watts, _extraction, ambient = trace.T
+    x = np.array([AMBIENT, AMBIENT], dtype=float)
+    pred = np.empty((len(trace), 2), dtype=float)
+    for k in range(len(trace)):
+        if gain > 0.0 and readings is not None:
+            x = x.copy()
+            x[0] += gain * (float(readings[k][0]) - x[0])
+        pred[k] = x
+        x = model.step(x, float(watts[k]), float(ambient[k]))
+    return pred
+
+
+def _residual_run(case, channel, bias, scale=1.0, gain=0.0, scenario="nominal", seed=0,
+                  threshold_k=RESIDUAL_THRESHOLD_K):
+    """One fault, one model, one observer: the two residuals and what they say.
+
+    The diagnosis is the sign of the difference between the residuals. A probe reading high makes
+    the probe's residual positive and leaves the plate's where it was; a plate reading high does the
+    mirror of it. A model whose losses are wrong moves both residuals the same way, because both
+    predictions come from the same model - so the model's error lands in the common part and cancels
+    in the difference. That is the whole separation, and it is why the common part is printed beside
+    the difference rather than folded into it.
+    """
+    model = Plant(plate_loss_w_per_k=NOMINAL.plate_loss_w_per_k * scale,
+                  load_loss_w_per_k=NOMINAL.load_loss_w_per_k * scale)
+    fault = None if channel is None else {"channel": channel, "bias": bias}
+    out = []
+    trace = simulate(lambda: thermal.MPC(), scenario, seed, sensor_fault=fault, readings_out=out)
+    r = np.asarray(out, dtype=float) - _model_trajectory(model, trace, out, gain)
+    plate_k, probe_k = float(np.mean(r[:, 0])), float(np.mean(r[:, 1]))
+    common_k = 0.5 * (plate_k + probe_k)
+    difference_k = probe_k - plate_k
+    if difference_k > threshold_k:
+        named = "the probe"
+    elif difference_k < -threshold_k:
+        named = "the plate"
+    else:
+        named = "neither"
+    expected = {None: "neither", 1: "the probe", 0: "the plate"}[channel]
+    return {"case": case, "loss_scale": scale, "gain": gain, "bias_k": bias, "channel": channel,
+            "plate_k": plate_k, "probe_k": probe_k, "common_k": common_k,
+            "difference_k": difference_k, "named": named, "right": named == expected}
+
+
+def model_residual_rows(cases=RESIDUAL_CASES, scales=RESIDUAL_MODEL_SCALES,
+                        gains=RESIDUAL_GAINS, gain_cases=RESIDUAL_GAIN_CASES):
+    """Which channel is the biased one, and what the model has to be worth to say so.
+
+    The band above can say that one of the two channels is lying and not which, because a bias on
+    either moves the difference between the channels the same way. The third reference that can
+    separate them is the plant model: the nominal two-node model, stepped with the command the cell
+    actually received, against what each channel read. Two residuals come out of it, and the pair is
+    the diagnosis - the difference identifies the sensor, the common part is the model.
+
+    Three questions, three tables. With the model exact, does the pair name the channel? With the
+    model's loss wrong by up to a factor of four, does the sign still survive, and how far is the
+    size off? And with an observer that corrects itself from the plate reading, what does the
+    correction buy and what does it hide?
+    """
+    exact = [_residual_run(name, channel, bias, 1.0, 0.0) for name, channel, bias in cases]
+    sweep = [_residual_run(name, channel, bias, scale, 0.0)
+             for scale in scales for name, channel, bias in cases]
+    gain = [_residual_run(name, channel, bias, 0.5, g)
+            for g in gains for name, channel, bias in gain_cases]
+    return {"exact": exact, "sweep": sweep, "gain": gain}
+
+
+def residual_table(rows):
+    """Three tables in one block: the exact model, the model swept, and the observer's gain."""
+    out = [RESID_START,
+           "| the sensor | residual on the plate | on the probe | their difference | what that names |",
+           "| --- | ---: | ---: | ---: | --- |"]
+    for r in rows["exact"]:
+        out.append("| %s | %+.2f K | %+.2f K | %+.2f K | %s |" % (
+            r["case"], r["plate_k"], r["probe_k"], r["difference_k"], r["named"]))
+    out.extend(["",
+                "| the model's loss is | the sensor | residual on the plate | on the probe "
+                "| their difference | both together | what that names | names it right |",
+                "| ---: | --- | ---: | ---: | ---: | ---: | --- | --- |"])
+    for r in rows["sweep"]:
+        out.append("| x%.1f | %s | %+.2f K | %+.2f K | %+.2f K | %+.2f K | %s | %s |" % (
+            r["loss_scale"], r["case"], r["plate_k"], r["probe_k"], r["difference_k"],
+            r["common_k"], r["named"], "yes" if r["right"] else "no"))
+    out.extend(["",
+                "| the observer's gain | the sensor | residual on the plate | on the probe "
+                "| their difference | both together | what that names | names it right |",
+                "| ---: | --- | ---: | ---: | ---: | ---: | --- | --- |"])
+    for r in rows["gain"]:
+        out.append("| %.2f | %s | %+.2f K | %+.2f K | %+.2f K | %+.2f K | %s | %s |" % (
+            r["gain"], r["case"], r["plate_k"], r["probe_k"], r["difference_k"], r["common_k"],
+            r["named"], "yes" if r["right"] else "no"))
+    out.append(RESID_END)
+    return "\n".join(out)
+
+
 #: Every section the generator can write: the name ``--only`` takes, the function that computes it,
 #: the function that prints its table, the marker pair it owns in the README, and the file under
 #: results/ it leaves behind. Functions are named rather than referenced because the ones below this
@@ -1472,6 +1602,8 @@ SECTIONS = (
     ("geometry", "geometry_rows", "geometry_table", GEOM_START, GEOM_END, "gradient_geometry.json"),
     ("cut", "cut_rows", "cut_table", CUT_START, CUT_END, "gradient_cut.json"),
     ("bias", "bias_watchdog_rows", "bias_watchdog_table", BIAS_START, BIAS_END, "bias_watchdog.json"),
+    ("residual", "model_residual_rows", "residual_table", RESID_START, RESID_END,
+     "residual.json"),
     ("guard", "guard_rows", "guard_table", GUARD_START, GUARD_END, "guard.json"),
     ("plate_limit", "plate_limit_rows", "plate_limit_table", LIMIT_START, LIMIT_END,
      "plate_limit.json"),

@@ -807,7 +807,7 @@ class SuiteCountTests(unittest.TestCase):
         import re
         import tests.test_thermal as suite
         readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
-        m = re.search(r"The suite is (\d+) tests over (\w+) classes", readme)
+        m = re.search(r"The suite is (\d+) tests over ([\w-]+) classes", readme)
         self.assertIsNotNone(m, readme[:400])
         count = unittest.defaultTestLoader.loadTestsFromModule(suite).countTestCases()
         classes = [n for n, v in vars(suite).items()
@@ -821,7 +821,13 @@ def _word(n: int) -> str:
     words = ("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
              "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
              "eighteen", "nineteen", "twenty")
-    return words[n] if n < len(words) else str(n)
+    if n < len(words):
+        return words[n]
+    if 20 < n < 100:
+        tens = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+        tens_word, unit = divmod(n, 10)
+        return tens[tens_word - 2] + ("-" + words[unit] if unit else "")
+    return str(n)
 
 
 class MinOnTests(unittest.TestCase):
@@ -1028,6 +1034,80 @@ class BiasWatchdogTests(unittest.TestCase):
     def test_the_readme_quotes_the_bias_table(self):
         readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
         for line in bench.bias_watchdog_table(self.rows).splitlines():
+            self.assertIn(line, readme, line)
+
+
+class ModelResidualTests(unittest.TestCase):
+    """The Limits' last sentence: which of the two sensors is the one that is lying.
+
+    The band says a channel is off and not which; these tests are about the model-based residual that
+    separates them, and about the two things it costs - the model it has to trust, and the leak a
+    correction gain introduces into the very number the diagnosis reads.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.model_residual_rows()
+        cls.exact = {r["case"]: r for r in cls.rows["exact"]}
+        cls.sweep = {(r["loss_scale"], r["case"]): r for r in cls.rows["sweep"]}
+        cls.gain = {(r["gain"], r["case"]): r for r in cls.rows["gain"]}
+
+    def test_the_exact_model_leaves_the_bias_and_nothing_else(self):
+        for case, r in self.exact.items():
+            self.assertTrue(r["right"], r)
+        self.assertAlmostEqual(self.exact["none"]["plate_k"], 0.0, delta=0.05)
+        self.assertAlmostEqual(self.exact["none"]["probe_k"], 0.0, delta=0.05)
+        # a probe bias lands on the probe's residual and leaves the plate's where it was
+        self.assertAlmostEqual(self.exact["probe +2 K"]["probe_k"], 2.0, delta=0.05)
+        self.assertAlmostEqual(self.exact["probe +2 K"]["plate_k"], 0.0, delta=0.05)
+        # and a plate bias is the mirror of it, which is the whole diagnosis
+        self.assertAlmostEqual(self.exact["plate +2 K"]["plate_k"], 2.0, delta=0.05)
+        self.assertAlmostEqual(self.exact["plate +2 K"]["probe_k"], 0.0, delta=0.05)
+        self.assertEqual(self.exact["probe +5 K"]["named"], "the probe")
+        self.assertEqual(self.exact["plate +5 K"]["named"], "the plate")
+
+    def test_the_sign_of_the_difference_survives_a_model_wrong_by_a_factor_of_four(self):
+        for r in self.rows["sweep"]:
+            if r["bias_k"] >= 2.0:
+                self.assertTrue(r["right"], r)
+        # the two rows that go wrong are the two on the threshold, both at half the loss: the model's
+        # own error leaks 0.51 K into the difference and accuses a healthy cell, and a 1 K plate bias
+        # reads 0.50 K and is called neither. A check that passed every row would be hiding this.
+        wrong = sorted((r["loss_scale"], r["case"]) for r in self.rows["sweep"] if not r["right"])
+        self.assertEqual(wrong, [(0.5, "none"), (0.5, "plate +1 K")], wrong)
+
+    def test_the_size_is_not_the_bias_when_the_model_is_wrong(self):
+        self.assertAlmostEqual(self.sweep[(1.0, "probe +1 K")]["difference_k"], 1.0, delta=0.05)
+        self.assertGreater(self.sweep[(0.5, "probe +1 K")]["difference_k"], 1.2)
+        self.assertLess(self.sweep[(2.0, "probe +1 K")]["difference_k"], 0.8)
+
+    def test_the_channel_the_difference_does_not_name_carries_the_model_error(self):
+        # a probe bias leaves the plate's residual at the model's error, which is what the Limits'
+        # "the model's error is the loss coefficient" turns into as a number
+        self.assertAlmostEqual(self.sweep[(0.5, "probe +2 K")]["plate_k"],
+                               self.sweep[(0.5, "none")]["plate_k"], delta=1.0)
+        self.assertAlmostEqual(self.sweep[(0.5, "plate +2 K")]["probe_k"],
+                               self.sweep[(0.5, "none")]["probe_k"], delta=1.0)
+        self.assertGreater(abs(self.sweep[(0.5, "none")]["common_k"]), 10.0)
+
+    def test_a_gain_buys_the_model_error_and_spends_the_difference(self):
+        open_loop = abs(self.gain[(0.0, "none")]["common_k"])
+        self.assertGreater(open_loop, 10.0)
+        self.assertLess(abs(self.gain[(0.02, "none")]["common_k"]), 0.6 * open_loop)
+        self.assertLess(abs(self.gain[(0.3, "none")]["common_k"]), 0.1 * open_loop)
+        # the price: the leak into the difference grows with the gain until a healthy cell is accused
+        self.assertLess(abs(self.gain[(0.0, "none")]["difference_k"]), 0.6)
+        self.assertGreater(abs(self.gain[(0.3, "none")]["difference_k"]), 1.0)
+        self.assertTrue(self.gain[(0.02, "none")]["right"])
+        self.assertFalse(self.gain[(0.3, "none")]["right"])
+        # and the correction favours the channel it corrects: the plate's bias is amplified, the
+        # probe's is discounted, because the observer has been told the plate is the one that is right
+        self.assertGreater(abs(self.gain[(0.3, "plate +2 K")]["difference_k"]), 2.5)
+        self.assertLess(abs(self.gain[(0.3, "probe +2 K")]["difference_k"]), 1.2)
+
+    def test_the_readme_quotes_the_residual_table(self):
+        readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
+        for line in bench.residual_table(self.rows).splitlines():
             self.assertIn(line, readme, line)
 
 

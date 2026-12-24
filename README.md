@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 120 tests over twenty classes and takes about two and a half minutes together, which is
+The suite is 126 tests over twenty-one classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -1164,6 +1164,124 @@ can tell that one of two sensors is lying, by 2 K or more, without being told an
 plant, and it cannot tell which one without a plant it trusts.
 
 
+## Which sensor is lying, and the model that has to be trusted to say so
+
+The band above goes as far as two readings can on their own: it catches a 2 K bias and cannot say
+which channel carries it. The third reference is the plant model, and it costs nothing the cell does
+not already have - the command is its own output, so the nominal two-node model can be stepped with
+the watts the plant actually received and compared with what each channel read. Two residuals come
+out of it, one per channel, and the pair is the diagnosis. A bias on one channel moves that channel's
+residual and leaves the other where it was. A model whose losses are wrong moves both residuals the
+same way, because both predictions come from the same model. So the difference between the residuals
+is the sensor, and what they share is the model.
+
+```bash
+python3 -c "from bench import model_residual_rows, residual_table; print(residual_table(model_residual_rows()))"
+```
+```
+<!-- residual:start -->
+| the sensor | residual on the plate | on the probe | their difference | what that names |
+| --- | ---: | ---: | ---: | --- |
+| none | -0.01 K | +0.00 K | +0.01 K | neither |
+| probe +1 K | -0.01 K | +1.00 K | +1.01 K | the probe |
+| probe +2 K | -0.01 K | +2.00 K | +2.01 K | the probe |
+| probe +5 K | -0.01 K | +5.00 K | +5.01 K | the probe |
+| plate +1 K | +0.99 K | +0.00 K | -0.99 K | the plate |
+| plate +2 K | +1.99 K | +0.00 K | -1.99 K | the plate |
+| plate +5 K | +4.99 K | +0.00 K | -4.99 K | the plate |
+
+| the model's loss is | the sensor | residual on the plate | on the probe | their difference | both together | what that names | names it right |
+| ---: | --- | ---: | ---: | ---: | ---: | --- | --- |
+| x0.5 | none | -14.86 K | -14.35 K | +0.51 K | -14.61 K | the probe | no |
+| x0.5 | probe +1 K | -14.56 K | -13.06 K | +1.50 K | -13.81 K | the probe | yes |
+| x0.5 | probe +2 K | -14.26 K | -11.77 K | +2.49 K | -13.01 K | the probe | yes |
+| x0.5 | probe +5 K | -13.33 K | -7.88 K | +5.45 K | -10.61 K | the probe | yes |
+| x0.5 | plate +1 K | -13.71 K | -14.21 K | -0.50 K | -13.96 K | neither | no |
+| x0.5 | plate +2 K | -12.56 K | -14.07 K | -1.50 K | -13.31 K | the plate | yes |
+| x0.5 | plate +5 K | -9.11 K | -13.63 K | -4.52 K | -11.37 K | the plate | yes |
+| x1.0 | none | -0.01 K | +0.00 K | +0.01 K | -0.00 K | neither | yes |
+| x1.0 | probe +1 K | -0.01 K | +1.00 K | +1.01 K | +0.50 K | the probe | yes |
+| x1.0 | probe +2 K | -0.01 K | +2.00 K | +2.01 K | +1.00 K | the probe | yes |
+| x1.0 | probe +5 K | -0.01 K | +5.00 K | +5.01 K | +2.50 K | the probe | yes |
+| x1.0 | plate +1 K | +0.99 K | +0.00 K | -0.99 K | +0.50 K | the plate | yes |
+| x1.0 | plate +2 K | +1.99 K | +0.00 K | -1.99 K | +1.00 K | the plate | yes |
+| x1.0 | plate +5 K | +4.99 K | +0.00 K | -4.99 K | +2.50 K | the plate | yes |
+| x1.5 | none | +7.05 K | +6.81 K | -0.23 K | +6.93 K | neither | yes |
+| x1.5 | probe +1 K | +6.90 K | +7.67 K | +0.77 K | +7.28 K | the probe | yes |
+| x1.5 | probe +2 K | +6.75 K | +8.53 K | +1.78 K | +7.64 K | the probe | yes |
+| x1.5 | probe +5 K | +6.30 K | +11.09 K | +4.80 K | +8.70 K | the probe | yes |
+| x1.5 | plate +1 K | +7.97 K | +6.74 K | -1.23 K | +7.36 K | the plate | yes |
+| x1.5 | plate +2 K | +8.90 K | +6.67 K | -2.23 K | +7.79 K | the plate | yes |
+| x1.5 | plate +5 K | +11.68 K | +6.46 K | -5.22 K | +9.07 K | the plate | yes |
+| x2.0 | none | +11.04 K | +10.64 K | -0.40 K | +10.84 K | neither | yes |
+| x2.0 | probe +1 K | +10.80 K | +11.42 K | +0.61 K | +11.11 K | the probe | yes |
+| x2.0 | probe +2 K | +10.57 K | +12.19 K | +1.62 K | +11.38 K | the probe | yes |
+| x2.0 | probe +5 K | +9.85 K | +14.51 K | +4.65 K | +12.18 K | the probe | yes |
+| x2.0 | plate +1 K | +11.92 K | +10.53 K | -1.39 K | +11.22 K | the plate | yes |
+| x2.0 | plate +2 K | +12.80 K | +10.42 K | -2.39 K | +11.61 K | the plate | yes |
+| x2.0 | plate +5 K | +15.46 K | +10.08 K | -5.37 K | +12.77 K | the plate | yes |
+
+| the observer's gain | the sensor | residual on the plate | on the probe | their difference | both together | what that names | names it right |
+| ---: | --- | ---: | ---: | ---: | ---: | --- | --- |
+| 0.00 | none | -14.86 K | -14.35 K | +0.51 K | -14.61 K | the probe | no |
+| 0.00 | probe +2 K | -14.26 K | -11.77 K | +2.49 K | -13.01 K | the probe | yes |
+| 0.00 | plate +2 K | -12.56 K | -14.07 K | -1.50 K | -13.31 K | the plate | yes |
+| 0.02 | none | -7.51 K | -7.93 K | -0.42 K | -7.72 K | neither | yes |
+| 0.02 | probe +2 K | -7.19 K | -5.60 K | +1.59 K | -6.40 K | the probe | yes |
+| 0.02 | plate +2 K | -6.42 K | -8.72 K | -2.30 K | -7.57 K | the plate | yes |
+| 0.10 | none | -2.24 K | -3.21 K | -0.98 K | -2.72 K | the plate | no |
+| 0.10 | probe +2 K | -2.14 K | -1.08 K | +1.06 K | -1.61 K | the probe | yes |
+| 0.10 | plate +2 K | -1.92 K | -4.71 K | -2.79 K | -3.31 K | the plate | yes |
+| 0.30 | none | -0.64 K | -1.77 K | -1.13 K | -1.21 K | the plate | no |
+| 0.30 | probe +2 K | -0.61 K | +0.31 K | +0.92 K | -0.15 K | the probe | yes |
+| 0.30 | plate +2 K | -0.55 K | -3.47 K | -2.92 K | -2.01 K | the plate | yes |
+<!-- residual:end -->
+```
+
+The first table is the model the cell was simulated with, used as the estimator, and it is the control
+for everything after it: the residual is the bias and nothing else, to a hundredth of a kelvin, on
+both channels and at every size. The sign of the difference names the channel - positive is the probe
+reading high, negative is the plate - and the size is the bias exactly. The reading noise is 0.15 K on
+both channels, but a residual is a mean over 451 samples, so its own noise floor is about 0.01 K: this
+is a kelvin-accurate test where the band needed two, and the difference in kind is that it is spending
+a model to get there.
+
+The second table spends a model it should not trust. The loss coefficients are the coefficient the
+Limits say nobody measures, so they are swept over a factor of four either side of nominal, and the
+same seven faults are asked at each scale. Twenty-six of the twenty-eight rows still name the right
+channel, including every fault of 2 K and up at every scale: the sign of the difference survives the
+model being wrong by a factor of four, because the model's error lands in the part the two residuals
+share. What does not survive is the size. A 1 K probe bias reads as 1.01 K on the exact model, 1.50 K
+at half the loss and 0.61 K at twice it, so the cell can say which channel and not by how much. The
+two rows that go wrong are the two that sit on the threshold: at half the loss the model's own error
+leaks 0.51 K into the difference and accuses a healthy cell of a probe bias, and at the same scale a
+1 K plate bias reads 0.50 K and is called neither. Both are boundary cases rather than confident
+answers, and both are at the scale where the model is furthest out - the shared part of the residual
+there is 14.6 K, which is the model's error and not a reading.
+
+That 14.6 K is the price of the way this estimator is built. It takes no correction from the
+readings, so its error is the integral of the model's error over the whole run: the model heats up
+faster during the 900 s warm-up at half the loss, and nothing pulls it back afterwards. Feeding the
+plate's innovation back into the state bounds it, and the third table is that gain swept at the worst
+model. At a gain of 0.02, which is a 100 s time constant at a 2 s sample, the shared part halves to
+7.7 K and all three faults are still named. At 0.1 it is 2.7 K and at 0.3 it is 1.2 K, and by then the
+correction is doing something worse than leaving the error in: the same model error leaks into the
+difference the diagnosis reads - 0.5 K open loop, 1.0 K at a gain of 0.1, 1.1 K at 0.3 - so a healthy
+cell is accused of a plate bias it does not have. The correction also favours the channel it corrects.
+A 2 K plate bias reads as 2.9 K at a gain of 0.3, because the observer has partly absorbed the bias
+into its own state, while a 2 K probe bias reads as 0.9 K, because the observer has been told the
+plate is right and discounts the probe. The gain is a trade between the model's error and the
+sensor's, and the honest setting is a small one: 0.02 buys half the model's error and keeps every row
+of its table right.
+
+What this closes in the Limits is the sentence that said the cell can tell one of its two sensors is
+lying and not which. It can now name it, on a model whose losses are trusted to within a factor of
+four, and it still cannot say by how much. What it does not close: the estimator is stepped with the
+command, which is the watts the plant received only while the element is continuous - behind the
+time-proportioned switch of the section above it would need the delivered watts, which the firmware
+also knows but which this simulation does not hand it - and it needs the reading and the command from
+the same sample, because a residual is a difference and a sample of skew is a kelvin of residual.
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set, and the
@@ -1239,8 +1357,9 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   (22.00 C, never at setpoint). The watchdog that compares the two channels instead of voting them is in
   now (`watchdog_rows`, the subsection above): a channel that has stopped moving is a channel
   that has failed, and it names the probe in both stuck cases while staying silent on a healthy
-  run. It catches a frozen reading, not a wrong one - a sensor that is alive and biased still
-  needs a comparison against the model, and that watchdog is the one still absent. Degraded-mode control
+  run. It catches a frozen reading, not a wrong one - a sensor that is alive and biased needs a
+  comparison against the model rather than against the other channel, and the residual section below
+  is that comparison. Degraded-mode control
   is in now (`degraded_rows`, the section above), and it is control and not safety: with the faulty
   channel named, `thermal.DegradedMode` feeds the surviving reading into the controller's slots so the
   cell keeps running, wrapped inside the cutout so the raw readings still reach the switch - a
@@ -1256,4 +1375,13 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   band a healthy run keeps catches a 2 K bias on either channel (1.96 K out of the band for a probe,
   2.00 K for the plate) and not a 1 K one, and the side of the band says which way the pair is
   inconsistent without saying which sensor is wrong - that needs the model, and the model's error is
-  the loss coefficient. So the cell can tell that one of its two sensors is lying and not which one.
+  the loss coefficient. The residual section below spends that model (`residual_rows`), and it names
+  the channel: with the model exact the residual is the bias itself to a hundredth of a kelvin, and
+  with the loss coefficient wrong by a factor of four the sign of the difference between the two
+  residuals still names the right channel in 26 rows of 28 - the two failures are a healthy cell
+  0.51 K out at half the loss and a 1 K plate bias called neither at the same scale - while the size
+  of a 1 K bias reads anywhere from 0.61 to 1.50 K. So the cell can now say which sensor is lying, on
+  a model trusted to within a factor of four, and cannot say by how much; and an estimator that
+  corrects itself from the plate reading bounds the model's error from 14.6 K to 1.2 K and in exchange
+  leaks it into the difference that does the naming, so the setting that keeps every row right is a
+  small gain rather than a large one.
