@@ -1458,6 +1458,9 @@ def measure_rows():
 
 
 #: the section that closes the Limits' last omission: which channel is the biased one
+BIAS_SIZE_START = '<!-- bias_size:start -->'
+BIAS_SIZE_END = '<!-- bias_size:end -->'
+
 RESID_START = '<!-- residual:start -->'
 RESID_END = '<!-- residual:end -->'
 
@@ -1536,6 +1539,81 @@ def _residual_run(case, channel, bias, scale=1.0, gain=0.0, scenario="nominal", 
             "difference_k": difference_k, "named": named, "right": named == expected}
 
 
+def bias_attenuation_rows(cases=RESIDUAL_CASES, scales=RESIDUAL_MODEL_SCALES):
+    """How much of a known bias survives in the residual difference, against how wrong the model is.
+
+    The diagnosis is the sign of the difference between the two residuals, and the docstring above says
+    the model's error lands in the common part and cancels in the difference. It cancels to first order
+    and not exactly: the plate's prediction is more sensitive to the loss coefficient than the probe's,
+    because the plate is the node the loss acts on. So a bias read off the difference is attenuated by
+    a factor that depends on the model's own error, and the attenuation is what the Limits mean by
+    "cannot say by how much".
+
+    The control is the exact-model row: at a scale of 1.0 the attenuation has to be 1.000, because a
+    model that is right leaves the bias in the difference undiminished.
+    """
+    rows = []
+    for scale in scales:
+        for name, channel, bias in cases:
+            if channel is None or bias == 0.0:
+                continue
+            r = _residual_run(name, channel, bias, scale, 0.0)
+            rows.append({"loss_scale": scale, "case": name, "channel": channel, "bias_k": bias,
+                         "difference_k": r["difference_k"],
+                         "attenuation": r["difference_k"] / bias,
+                         "named": r["named"], "right": r["right"]})
+    return rows
+
+
+def bias_attenuation_table(rows) -> str:
+    """One column per bias size, one row per model scale: the attenuation of the difference."""
+    scales = sorted({r["loss_scale"] for r in rows})
+    cases = []
+    for r in rows:
+        if r["case"] not in cases:
+            cases.append(r["case"])
+    by = {(r["loss_scale"], r["case"]): r for r in rows}
+    out = ["| the model's loss | " + " | ".join(cases) + " |",
+           "| ---: | " + " | ".join("---:" for _ in cases) + " |"]
+    for scale in scales:
+        cells = ["%.2f" % by[(scale, c)]["attenuation"] if (scale, c) in by else "-" for c in cases]
+        out.append("| %.1fx | " % scale + " | ".join(cells) + " |")
+    return "\n".join(out)
+
+
+def bias_attenuation_markdown(rows) -> str:
+    import textwrap
+    table = bias_attenuation_table(rows)
+    ones = [r for r in rows if r["bias_k"] == 1.0]
+    probes = [r for r in ones if r["channel"] == 1]
+    plates = [r for r in ones if r["channel"] == 0]
+    exact = [r for r in rows if r["loss_scale"] == 1.0]
+    exact_err = max(abs(abs(r["attenuation"]) - 1.0) for r in exact)
+    out = [BIAS_SIZE_START, table, ""]
+    out.append(textwrap.fill(
+        "Every cell is the residual difference divided by the bias that made it, so 1.00 is a bias read "
+        "off exactly and a negative cell is the same thing on the other channel. The 1.0x row is the "
+        "control: it is within %.0f%% of the bias on every case, so a model that is right leaves the "
+        "difference essentially undiminished - the small excess is the controller acting on the biased "
+        "reading, which moves the trajectory the model is predicting. Away from it the attenuation is "
+        "not one and it is not the same on the two channels: a one kelvin bias reads between %.2f and "
+        "%.2f on the probe and between %.2f and %.2f on the plate, a factor of %.1f, because the plate "
+        "is the node the loss acts on and the model's error is not quite common to the two predictions. "
+        "That is the whole of why the size cannot be read off: dividing the difference by the wrong "
+        "attenuation is a factor-of-%.1f error on the answer, and the attenuation is a function of the "
+        "one number nobody measured. What would fix it is not a better estimator but a measured loss "
+        "coefficient - a single calibration run at a known power would narrow the band the attenuation "
+        "sits in, and the diagnosis already prints the common part that would give it." % (
+            100.0 * exact_err,
+            min(r["attenuation"] for r in probes), max(r["attenuation"] for r in probes),
+            min(abs(r["attenuation"]) for r in plates), max(abs(r["attenuation"]) for r in plates),
+            max(r["attenuation"] for r in probes) / min(r["attenuation"] for r in probes),
+            max(r["attenuation"] for r in probes) / min(r["attenuation"] for r in probes)),
+        width=92))
+    out.append(BIAS_SIZE_END)
+    return "\n".join(out)
+
+
 def model_residual_rows(cases=RESIDUAL_CASES, scales=RESIDUAL_MODEL_SCALES,
                         gains=RESIDUAL_GAINS, gain_cases=RESIDUAL_GAIN_CASES):
     """Which channel is the biased one, and what the model has to be worth to say so.
@@ -1602,6 +1680,8 @@ SECTIONS = (
     ("geometry", "geometry_rows", "geometry_table", GEOM_START, GEOM_END, "gradient_geometry.json"),
     ("cut", "cut_rows", "cut_table", CUT_START, CUT_END, "gradient_cut.json"),
     ("bias", "bias_watchdog_rows", "bias_watchdog_table", BIAS_START, BIAS_END, "bias_watchdog.json"),
+    ("bias_size", "bias_attenuation_rows", "bias_attenuation_markdown",
+     BIAS_SIZE_START, BIAS_SIZE_END, "bias_size.json"),
     ("residual", "model_residual_rows", "residual_table", RESID_START, RESID_END,
      "residual.json"),
     ("guard", "guard_rows", "guard_table", GUARD_START, GUARD_END, "guard.json"),

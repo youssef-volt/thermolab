@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 126 tests over twenty-one classes and takes about two and a half minutes together, which is
+The suite is 130 tests over twenty-two classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -1282,6 +1282,42 @@ time-proportioned switch of the section above it would need the delivered watts,
 also knows but which this simulation does not hand it - and it needs the reading and the command from
 the same sample, because a residual is a difference and a sample of skew is a kelvin of residual.
 
+## How much of a bias the difference actually carries
+
+The residual section ends on what it cannot do: the cell can say which sensor is lying, and not by how
+much. The reason is arithmetic and it is worth printing, because it says what would fix it.
+
+The diagnosis is the difference between the two residuals, and the model's error is supposed to cancel
+in that difference because both predictions come from the same model. It cancels to first order and not
+exactly: the plate is the node the loss acts on, so the plate's prediction is more sensitive to the
+loss coefficient than the probe's, and the difference keeps a fraction of the model's error. A bias
+read off the difference is therefore attenuated by a factor that depends on the one number nobody
+measured - and dividing by the wrong factor is the whole of the "cannot say by how much".
+
+<!-- bias_size:start -->
+| the model's loss | probe +1 K | probe +2 K | probe +5 K | plate +1 K | plate +2 K | plate +5 K |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.5x | 1.50 | 1.24 | 1.09 | -0.50 | -0.75 | -0.90 |
+| 1.0x | 1.01 | 1.01 | 1.00 | -0.99 | -0.99 | -1.00 |
+| 1.5x | 0.77 | 0.89 | 0.96 | -1.23 | -1.11 | -1.04 |
+| 2.0x | 0.61 | 0.81 | 0.93 | -1.39 | -1.19 | -1.07 |
+
+Every cell is the residual difference divided by the bias that made it, so 1.00 is a bias
+read off exactly and a negative cell is the same thing on the other channel. The 1.0x row is
+the control: it is within 1% of the bias on every case, so a model that is right leaves the
+difference essentially undiminished - the small excess is the controller acting on the
+biased reading, which moves the trajectory the model is predicting. Away from it the
+attenuation is not one and it is not the same on the two channels: a one kelvin bias reads
+between 0.61 and 1.50 on the probe and between 0.50 and 1.39 on the plate, a factor of 2.4,
+because the plate is the node the loss acts on and the model's error is not quite common to
+the two predictions. That is the whole of why the size cannot be read off: dividing the
+difference by the wrong attenuation is a factor-of-2.4 error on the answer, and the
+attenuation is a function of the one number nobody measured. What would fix it is not a
+better estimator but a measured loss coefficient - a single calibration run at a known power
+would narrow the band the attenuation sits in, and the diagnosis already prints the common
+part that would give it.
+<!-- bias_size:end -->
+
 ## Limits
 
 These are simulated results for one plant model, controller tuning, and disturbance set, and the
@@ -1381,7 +1417,10 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   residuals still names the right channel in 26 rows of 28 - the two failures are a healthy cell
   0.51 K out at half the loss and a 1 K plate bias called neither at the same scale - while the size
   of a 1 K bias reads anywhere from 0.61 to 1.50 K. So the cell can now say which sensor is lying, on
-  a model trusted to within a factor of four, and cannot say by how much; and an estimator that
+  a model trusted to within a factor of four, and cannot say by how much - the section below prices that
+  gap (`bias_attenuation_rows`): the residual difference carries a bias attenuated by between 0.61 and
+  1.50 depending on the model's own loss error, so a one kelvin bias is only known to that band and
+  the fix is a measured loss coefficient rather than a better estimator; and an estimator that
   corrects itself from the plate reading bounds the model's error from 14.6 K to 1.2 K and in exchange
   leaks it into the difference that does the naming, so the setting that keeps every row right is a
   small gain rather than a large one.

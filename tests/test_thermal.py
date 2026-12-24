@@ -1159,3 +1159,46 @@ class CutoutVoteTests(unittest.TestCase):
         readme = pathlib.Path(__file__).resolve().parents[1].joinpath('README.md').read_text()
         for line in bench.cutout_vote_table(self.rows).splitlines():
             self.assertIn(line, readme, line)
+
+
+class BiasSizeTest(unittest.TestCase):
+    """How much of a bias the residual difference carries, and what the model's error does to it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.bias_attenuation_rows()
+
+    def test_the_exact_model_carries_the_bias_at_full_size(self):
+        """The control: with the model right, the difference is the bias and nothing else."""
+        exact = [r for r in self.rows if r["loss_scale"] == 1.0]
+        self.assertTrue(exact)
+        for r in exact:
+            self.assertLess(abs(abs(r["attenuation"]) - 1.0), 0.02,
+                            (r["case"], r["attenuation"]))
+
+    def test_a_wrong_model_attenuates_it_and_the_two_channels_differently(self):
+        """The finding: the attenuation is a function of the model, and not the same on both channels."""
+        probes = [r for r in self.rows if r["channel"] == 1 and r["bias_k"] == 1.0]
+        plates = [r for r in self.rows if r["channel"] == 0 and r["bias_k"] == 1.0]
+        self.assertGreater(max(r["attenuation"] for r in probes)
+                           / min(r["attenuation"] for r in probes), 2.0)
+        self.assertNotAlmostEqual(max(abs(r["attenuation"]) for r in plates),
+                                  max(r["attenuation"] for r in probes), places=2)
+
+    def test_the_diagnosis_never_names_the_wrong_channel_only_the_undecided_one(self):
+        """The attenuation can push a bias under the threshold, and that is the only way it fails.
+
+        A row that is not right has to be one the attenuation took below the threshold - the sign is
+        never wrong, the magnitude is just too small to clear it. That is the failure the residual
+        section already reports, arriving here as a number.
+        """
+        for r in self.rows:
+            if not r["right"]:
+                self.assertLess(abs(r["difference_k"]), 0.5, r)
+                self.assertEqual(r["named"], "neither", r)
+
+    def test_the_readme_quotes_the_table_and_the_paragraph_that_reads_it(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        text = open(os.path.join(root, "README.md")).read()
+        for line in bench.bias_attenuation_markdown(self.rows).splitlines():
+            self.assertIn(line, text)

@@ -1,0 +1,242 @@
+[
+  {
+    "loss_scale": 0.5,
+    "case": "probe +1 K",
+    "channel": 1,
+    "bias_k": 1.0,
+    "difference_k": 1.4989838003642806,
+    "attenuation": 1.4989838003642806,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 0.5,
+    "case": "probe +2 K",
+    "channel": 1,
+    "bias_k": 2.0,
+    "difference_k": 2.4871053377211165,
+    "attenuation": 1.2435526688605583,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 0.5,
+    "case": "probe +5 K",
+    "channel": 1,
+    "bias_k": 5.0,
+    "difference_k": 5.451340935402164,
+    "attenuation": 1.0902681870804327,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 0.5,
+    "case": "plate +1 K",
+    "channel": 0,
+    "bias_k": 1.0,
+    "difference_k": -0.49502865842650223,
+    "attenuation": -0.49502865842650223,
+    "named": "neither",
+    "right": false
+  },
+  {
+    "loss_scale": 0.5,
+    "case": "plate +2 K",
+    "channel": 0,
+    "bias_k": 2.0,
+    "difference_k": -1.5008999526299007,
+    "attenuation": -0.7504499763149504,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 0.5,
+    "case": "plate +5 K",
+    "channel": 0,
+    "bias_k": 5.0,
+    "difference_k": -4.518550032478817,
+    "attenuation": -0.9037100064957635,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 1.0,
+    "case": "probe +1 K",
+    "channel": 1,
+    "bias_k": 1.0,
+    "difference_k": 1.0106893913082586,
+    "attenuation": 1.0106893913082586,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 1.0,
+    "case": "probe +2 K",
+    "channel": 1,
+    "bias_k": 2.0,
+    "difference_k": 2.0106893913082584,
+    "attenuation": 1.0053446956541292,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 1.0,
+    "case": "probe +5 K",
+    "channel": 1,
+    "bias_k": 5.0,
+    "difference_k": 5.010689391308258,
+    "attenuation": 1.0021378782616517,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 1.0,
+    "case": "plate +1 K",
+    "channel": 0,
+    "bias_k": 1.0,
+    "difference_k": -0.9893106086917414,
+    "attenuation": -0.9893106086917414,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 1.0,
+    "case": "plate +2 K",
+    "channel": 0,
+    "bias_k": 2.0,
+    "difference_k": -1.9893106086917414,
+    "attenuation": -0.9946553043458707,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 1.0,
+    "case": "plate +5 K",
+    "channel": 0,
+    "bias_k": 5.0,
+    "difference_k": -4.989310608691741,
+    "attenuation": -0.9978621217383482,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 1.5,
+    "case": "probe +1 K",
+    "channel": 1,
+    "bias_k": 1.0,
+    "difference_k": 0.773701246425488,
+    "attenuation": 0.773701246425488,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 1.5,
+    "case": "probe +2 K",
+    "channel": 1,
+    "bias_k": 2.0,
+    "difference_k": 1.7797309523609135,
+    "attenuation": 0.8898654761804567,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 1.5,
+    "case": "probe +5 K",
+    "channel": 1,
+    "bias_k": 5.0,
+    "difference_k": 4.797869209501939,
+    "attenuation": 0.9595738419003877,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 1.5,
+    "case": "plate +1 K",
+    "channel": 0,
+    "bias_k": 1.0,
+    "difference_k": -1.2293393310411806,
+    "attenuation": -1.2293393310411806,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 1.5,
+    "case": "plate +2 K",
+    "channel": 0,
+    "bias_k": 2.0,
+    "difference_k": -2.22635779660967,
+    "attenuation": -1.113178898304835,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 1.5,
+    "case": "plate +5 K",
+    "channel": 0,
+    "bias_k": 5.0,
+    "difference_k": -5.217399158524944,
+    "attenuation": -1.0434798317049887,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 2.0,
+    "case": "probe +1 K",
+    "channel": 1,
+    "bias_k": 1.0,
+    "difference_k": 0.6135444846053257,
+    "attenuation": 0.6135444846053257,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 2.0,
+    "case": "probe +2 K",
+    "channel": 1,
+    "bias_k": 2.0,
+    "difference_k": 1.6236695776350967,
+    "attenuation": 0.8118347888175483,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 2.0,
+    "case": "probe +5 K",
+    "channel": 1,
+    "bias_k": 5.0,
+    "difference_k": 4.654144058790056,
+    "attenuation": 0.9308288117580112,
+    "named": "the probe",
+    "right": true
+  },
+  {
+    "loss_scale": 2.0,
+    "case": "plate +1 K",
+    "channel": 0,
+    "bias_k": 1.0,
+    "difference_k": -1.3915601826575745,
+    "attenuation": -1.3915601826575745,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 2.0,
+    "case": "plate +2 K",
+    "channel": 0,
+    "bias_k": 2.0,
+    "difference_k": -2.3865547242913383,
+    "attenuation": -1.1932773621456692,
+    "named": "the plate",
+    "right": true
+  },
+  {
+    "loss_scale": 2.0,
+    "case": "plate +5 K",
+    "channel": 0,
+    "bias_k": 5.0,
+    "difference_k": -5.371510740420938,
+    "attenuation": -1.0743021480841874,
+    "named": "the plate",
+    "right": true
+  }
+]
