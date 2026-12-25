@@ -1047,8 +1047,6 @@ class ReadmeCountTest(unittest.TestCase):
         self.assertTrue(stated in text, (stated, len(cases), len(classes)))
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class WatchdogTests(unittest.TestCase):
@@ -1291,3 +1289,7 @@ class BiasSizeTest(unittest.TestCase):
         text = open(os.path.join(root, "README.md")).read()
         for line in bench.bias_attenuation_markdown(self.rows).splitlines():
             self.assertIn(line, text)
+
+
+if __name__ == '__main__':
+    unittest.main()
