@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 130 tests over twenty-two classes and takes about two and a half minutes together, which is
+The suite is 137 tests over twenty-four classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -1317,6 +1317,62 @@ better estimator but a measured loss coefficient - a single calibration run at a
 would narrow the band the attenuation sits in, and the diagnosis already prints the common
 part that would give it.
 <!-- bias_size:end -->
+
+## The calibration run, and the split it cannot see
+
+The section above ends by saying what would fix the unmeasurable loss coefficient: "a single calibration
+run at a known power would narrow the band the attenuation sits in, and the diagnosis already prints the
+common part that would give it". This is that run, done properly, and the answer is that it does not
+narrow the band. Hold the element at a known power and wait: every watt in leaves through the two
+losses, so the cell settles where `P = UA_plate (T_plate - T_amb) + UA_load (T_load - T_amb)`. That is
+one equation, and there are two loss coefficients in it. Every plate share in the table below implies a
+total that reproduces the measured point exactly, so the table is the family of models one calibration
+run cannot rule out - and the row at the plant's own coupling is the only one that reads a bias off the
+difference.
+
+<!-- calibration:start -->
+| the coupling it is told | the plate's loss it gives | the load's loss it gives | the total it gives | a probe +1 K reads | a plate +1 K reads |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 3.0 W/K | 1.31 W/K | 0.36 W/K | 1.67 W/K | +1.53 K | -0.46 K |
+| 4.0 W/K | 1.21 W/K | 0.48 W/K | 1.69 W/K | +1.20 K | -0.79 K |
+| 5.0 W/K | 1.10 W/K | 0.60 W/K | 1.70 W/K | +1.01 K | -0.99 K |
+| 6.5 W/K | 0.94 W/K | 0.78 W/K | 1.72 W/K | +0.83 K | -1.17 K |
+| 8.0 W/K | 0.78 W/K | 0.96 W/K | 1.74 W/K | +0.72 K | -1.28 K |
+
+Hold the element at 42.5 W and wait: the cell settles at 47.98 C on the plate and 45.20 C on
+the load, 26.0 K and 23.2 K above a 22 C room. Both channels are instrumented, so the run
+gives two numbers, and the load's own balance reads its loss off the difference between them
+- ``UA_load = k_c (T_plate - T_load) / (T_load - T_amb)`` - after which the total balance
+gives the plate's. That is two equations and two unknowns, and it closes the band the
+section above left open: the row at the plant's own coupling recovers 1.10 and 0.60 W/K,
+which is the plant, and reads a one kelvin probe bias at +1.01 K and a plate bias at -0.99
+K, the bias section's 1.0x row to the hundredth.
+
+What it needs is the coupling, and that is the other number nobody measured. Sweep it and
+every row still reproduces the measured point exactly - the fit is built to - while the two
+losses move: the load's from 0.36 to 0.96 W/K and the total from 1.67 to 1.74, 4%, so the
+calibration is not wrong about the energy and is free about where it leaves. What a bias
+reads as moves with it, from +0.72 to +1.53 K on the probe, and 1 of the 5 rows name the
+wrong channel or neither. So the fix the Limits proposed works, and the number it has to be
+given is the one the file has never measured either: the coupling between the plate and the
+load.
+
+A second power does not separate them, and that is worth saying because it is the obvious
+next thing to try. At 25 W and at 60 W the point gives the same two losses to a hundredth,
+because the two rises stay in one ratio and the equations are the same ones rescaled. What
+separates a loss from a coupling is time and not level: the plate's own time constant is 127
+s and the load's is 333 s, so a step from one power to another carries the split in the
+shape of its response rather than in its size. That is a different experiment, and it is not
+in this file.
+
+The bias section's own test says the diagnosis never names the wrong channel, only the
+undecided one, and the coupling sweep does not break it: the 3.0 W/K row takes a one kelvin
+plate bias below the threshold and calls it neither, which is that same failure - the sign
+is intact and the magnitude is not - and it happens on a model that fits the calibration
+point exactly. So a calibration run buys the losses and not the diagnosis: the two things
+the point cannot separate are the split and the coupling, and the attenuation depends on
+both.
+<!-- calibration:end -->
 
 ## Limits
 

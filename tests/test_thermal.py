@@ -958,6 +958,95 @@ class BenchSectionTests(unittest.TestCase):
         owned = {start for _n, _c, _t, start, _e, _j in bench.SECTIONS}
         self.assertEqual(sorted(found - owned), [])
 
+class CalibrationTest(unittest.TestCase):
+    """The calibration run the bias section proposes, and the number it has to be told."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = bench.calibration_rows()
+        cls.point = bench.calibration_point()
+
+    def test_every_row_reproduces_the_calibration_point_exactly(self):
+        """The degeneracy the section rests on: each assumed coupling gives a model that fits the point."""
+        for r in self.rows:
+            plant = thermal.Plant(plate_loss_w_per_k=r["plate_loss"],
+                                  load_loss_w_per_k=r["load_loss"],
+                                  coupling_w_per_k=r["coupling"])
+            got = bench.calibration_point(plant=plant)
+            self.assertAlmostEqual(got["plate_c"], self.point["plate_c"], places=6, msg=r["coupling"])
+            self.assertAlmostEqual(got["load_c"], self.point["load_c"], places=6, msg=r["coupling"])
+
+    def test_the_nominal_coupling_recovers_the_plants_own_losses(self):
+        """The control: told the true coupling, the fit returns the plant and the bias section's row."""
+        true = [r for r in self.rows if abs(r["coupling"] - NOMINAL.coupling_w_per_k) < 1e-9][0]
+        self.assertAlmostEqual(true["plate_loss"], NOMINAL.plate_loss_w_per_k, places=6)
+        self.assertAlmostEqual(true["load_loss"], NOMINAL.load_loss_w_per_k, places=6)
+        band = [r for r in bench.bias_attenuation_rows() if r["loss_scale"] == 1.0]
+        probe = [r for r in band if r["channel"] == 1 and r["bias_k"] == 1.0][0]
+        plate = [r for r in band if r["channel"] == 0 and r["bias_k"] == 1.0][0]
+        self.assertAlmostEqual(true["probe_reads"], probe["difference_k"], places=6)
+        self.assertAlmostEqual(true["plate_reads"], plate["difference_k"], places=6)
+
+    def test_the_total_barely_moves_while_what_a_bias_reads_as_does(self):
+        """The finding: the point constrains the total to a few per cent and the reading not at all."""
+        totals = [r["total"] for r in self.rows]
+        reads = [r["probe_reads"] for r in self.rows]
+        self.assertLess(max(totals) / min(totals) - 1.0, 0.10, totals)
+        self.assertGreater(max(reads) - min(reads), 0.5, reads)
+
+    def test_a_second_power_gives_the_same_two_losses_and_no_more(self):
+        """The obvious next experiment, priced: the equations are the same ones rescaled."""
+        for power in (25.0, 60.0):
+            losses = bench.calibration_fit(bench.calibration_point(power), NOMINAL.coupling_w_per_k)
+            self.assertAlmostEqual(losses[0], NOMINAL.plate_loss_w_per_k, places=2, msg=power)
+            self.assertAlmostEqual(losses[1], NOMINAL.load_loss_w_per_k, places=2, msg=power)
+
+    def test_a_wrong_coupling_takes_a_bias_below_the_threshold_rather_than_naming_the_wrong_one(self):
+        """What the calibration buys and does not buy: the losses yes, the diagnosis no."""
+        for r in self.rows:
+            self.assertNotEqual(r["probe_names"], "the plate", r["coupling"])
+            self.assertNotEqual(r["plate_names"], "the probe", r["coupling"])
+        self.assertTrue([r for r in self.rows if not (r["probe_right"] and r["plate_right"])],
+                        [(r["coupling"], r["probe_names"], r["plate_names"]) for r in self.rows])
+
+    def test_the_readme_quotes_the_calibration_table_and_the_paragraphs(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        text = open(os.path.join(root, "README.md")).read()
+        for line in bench.calibration_markdown(self.rows).splitlines():
+            self.assertIn(line, text)
+
+
+_WORDS = {20: "twenty", 21: "twenty-one", 22: "twenty-two", 23: "twenty-three",
+          24: "twenty-four", 25: "twenty-five", 26: "twenty-six", 27: "twenty-seven",
+          28: "twenty-eight", 29: "twenty-nine", 30: "thirty"}
+
+
+class ReadmeCountTest(unittest.TestCase):
+    """The number the README states about this suite, against the suite it is describing.
+
+    The suite's size is prose in the README and nothing recomputes it, so it goes stale the first time
+    a test is added. This counts the loader's own cases and compares, which is the same rule the rest
+    of the file follows: a number in the README that the repository cannot produce is a wrong number.
+    """
+
+    def test_the_readme_states_the_number_of_tests_and_classes_this_suite_holds(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        suite = unittest.TestLoader().discover(os.path.join(root, "tests"))
+
+        def walk(item):
+            for child in item:
+                if isinstance(child, unittest.TestSuite):
+                    yield from walk(child)
+                else:
+                    yield child
+
+        cases = list(walk(suite))
+        classes = {type(c) for c in cases}
+        text = open(os.path.join(root, "README.md")).read()
+        stated = "%d tests over %s classes" % (len(cases), _WORDS[len(classes)])
+        self.assertTrue(stated in text, (stated, len(cases), len(classes)))
+
+
 if __name__ == '__main__':
     unittest.main()
 

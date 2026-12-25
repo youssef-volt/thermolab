@@ -1,0 +1,67 @@
+[
+  {
+    "coupling": 3.0,
+    "plate_loss": 1.3142857143238558,
+    "load_loss": 0.36000000002553684,
+    "total": 1.6742857143493926,
+    "power_w": 42.5,
+    "probe_reads": 1.5298328310891796,
+    "probe_names": "the probe",
+    "probe_right": true,
+    "plate_reads": -0.46261603996335077,
+    "plate_names": "neither",
+    "plate_right": false
+  },
+  {
+    "coupling": 4.0,
+    "plate_loss": 1.2071428571742127,
+    "load_loss": 0.48000000003404913,
+    "total": 1.6871428572082618,
+    "power_w": 42.5,
+    "probe_reads": 1.2044342935908445,
+    "probe_names": "the probe",
+    "probe_right": true,
+    "plate_reads": -0.7927267159563947,
+    "plate_names": "the plate",
+    "plate_right": true
+  },
+  {
+    "coupling": 5.0,
+    "plate_loss": 1.1000000000245695,
+    "load_loss": 0.6000000000425614,
+    "total": 1.700000000067131,
+    "power_w": 42.5,
+    "probe_reads": 1.0106893913622703,
+    "probe_names": "the probe",
+    "probe_right": true,
+    "plate_reads": -0.9893106086371668,
+    "plate_names": "the plate",
+    "plate_right": true
+  },
+  {
+    "coupling": 6.5,
+    "plate_loss": 0.939285714300105,
+    "load_loss": 0.7800000000553298,
+    "total": 1.7192857143554348,
+    "power_w": 42.5,
+    "probe_reads": 0.8328071448331312,
+    "probe_names": "the probe",
+    "probe_right": true,
+    "plate_reads": -1.1698193018908942,
+    "plate_names": "the plate",
+    "plate_right": true
+  },
+  {
+    "coupling": 8.0,
+    "plate_loss": 0.7785714285756403,
+    "load_loss": 0.9600000000680983,
+    "total": 1.7385714286437386,
+    "power_w": 42.5,
+    "probe_reads": 0.7220786095886137,
+    "probe_names": "the probe",
+    "probe_right": true,
+    "plate_reads": -1.2821916440746737,
+    "plate_names": "the plate",
+    "plate_right": true
+  }
+]

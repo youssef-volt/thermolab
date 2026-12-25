@@ -1458,6 +1458,9 @@ def measure_rows():
 
 
 #: the section that closes the Limits' last omission: which channel is the biased one
+#: the calibration run the bias section's closing paragraph proposes, and what it cannot measure
+CAL_START = '<!-- calibration:start -->'
+CAL_END = '<!-- calibration:end -->'
 BIAS_SIZE_START = '<!-- bias_size:start -->'
 BIAS_SIZE_END = '<!-- bias_size:end -->'
 
@@ -1508,7 +1511,7 @@ def _model_trajectory(model, trace, readings=None, gain=0.0):
 
 
 def _residual_run(case, channel, bias, scale=1.0, gain=0.0, scenario="nominal", seed=0,
-                  threshold_k=RESIDUAL_THRESHOLD_K):
+                  threshold_k=RESIDUAL_THRESHOLD_K, model_losses=None, model_coupling=None):
     """One fault, one model, one observer: the two residuals and what they say.
 
     The diagnosis is the sign of the difference between the residuals. A probe reading high makes
@@ -1518,8 +1521,10 @@ def _residual_run(case, channel, bias, scale=1.0, gain=0.0, scenario="nominal", 
     in the difference. That is the whole separation, and it is why the common part is printed beside
     the difference rather than folded into it.
     """
-    model = Plant(plate_loss_w_per_k=NOMINAL.plate_loss_w_per_k * scale,
-                  load_loss_w_per_k=NOMINAL.load_loss_w_per_k * scale)
+    if model_losses is None:
+        model_losses = (NOMINAL.plate_loss_w_per_k * scale, NOMINAL.load_loss_w_per_k * scale)
+    model = Plant(plate_loss_w_per_k=model_losses[0], load_loss_w_per_k=model_losses[1],
+                  coupling_w_per_k=NOMINAL.coupling_w_per_k if model_coupling is None else model_coupling)
     fault = None if channel is None else {"channel": channel, "bias": bias}
     out = []
     trace = simulate(lambda: thermal.MPC(), scenario, seed, sensor_fault=fault, readings_out=out)
@@ -1682,6 +1687,8 @@ SECTIONS = (
     ("bias", "bias_watchdog_rows", "bias_watchdog_table", BIAS_START, BIAS_END, "bias_watchdog.json"),
     ("bias_size", "bias_attenuation_rows", "bias_attenuation_markdown",
      BIAS_SIZE_START, BIAS_SIZE_END, "bias_size.json"),
+    ("calibration", "calibration_rows", "calibration_markdown",
+     CAL_START, CAL_END, "calibration.json"),
     ("residual", "model_residual_rows", "residual_table", RESID_START, RESID_END,
      "residual.json"),
     ("guard", "guard_rows", "guard_table", GUARD_START, GUARD_END, "guard.json"),
@@ -1745,6 +1752,151 @@ def build_section(name):
         return
     raise SystemExit('unknown section %r; the sections are %s'
                      % (name, ', '.join(s[0] for s in SECTIONS)))
+
+
+#: the coupling the calibration run has to be told, W/K. It is the other number nobody measured: the
+#: one steady-state point fixes both losses *given* the coupling, because the load's own balance reads
+#: its loss off the difference between the two readings - and that difference is the coupling's share
+#: of it. The plant's own coupling is 5.
+CALIBRATION_COUPLINGS = (3.0, 4.0, 5.0, 6.5, 8.0)
+#: the power the calibration run holds, W: a setpoint the cell actually works at
+CALIBRATION_POWER_W = 42.5
+
+
+def calibration_point(power_w: float = CALIBRATION_POWER_W, ambient_c: float = AMBIENT,
+                      plant=None):
+    """The one steady state a calibration run gives: hold a known power and wait.
+
+    With the element at a fixed ``P`` and the room still, the cell settles where every watt in leaves
+    through the two losses. Both channels are instrumented, so the run gives two temperatures and not
+    one, and the load's own balance reads its loss off the difference between them:
+
+        UA_load = k_c (T_plate - T_load) / (T_load - T_amb)
+        UA_plate = (P - UA_load (T_load - T_amb)) / (T_plate - T_amb)
+
+    which is two equations and two unknowns once ``k_c`` is known - and ``k_c`` is not measured.
+    """
+    plant = NOMINAL if plant is None else plant
+    x = np.array([ambient_c, ambient_c], dtype=float)
+    for _ in range(400000):
+        nxt = plant.step(x, power_w, ambient_c)
+        if float(np.max(np.abs(nxt - x))) < 1e-11:
+            x = nxt
+            break
+        x = nxt
+    return {"power_w": power_w, "plate_c": float(x[0]), "load_c": float(x[1]),
+            "ambient_c": ambient_c,
+            "rise_plate_k": float(x[0]) - ambient_c, "rise_load_k": float(x[1]) - ambient_c}
+
+
+def calibration_fit(point, coupling_w_per_k: float) -> tuple:
+    """The two losses one steady-state point gives, for an assumed coupling."""
+    rise_p, rise_l = point["rise_plate_k"], point["rise_load_k"]
+    if rise_l <= 0.0:
+        raise ValueError("the load has to be above ambient to read a loss off it")
+    load_loss = coupling_w_per_k * (rise_p - rise_l) / rise_l
+    plate_loss = (point["power_w"] - load_loss * rise_l) / rise_p
+    return plate_loss, load_loss
+
+
+def calibration_rows(couplings=CALIBRATION_COUPLINGS, cases=RESIDUAL_CASES,
+                     power_w: float = CALIBRATION_POWER_W) -> list:
+    """What one calibration run at a known power fixes, and the number it has to be told.
+
+    The bias section above ends by saying what would fix the unmeasurable loss coefficient: "a single
+    calibration run at a known power would narrow the band the attenuation sits in". This is that run.
+    It does close the band - both losses come out of the one point - but only against an assumed
+    coupling, because the load's loss is read off the *difference* between the two readings and that
+    difference is the coupling's share of the energy. The table sweeps the coupling, and every row
+    reproduces the measured point exactly: that is the degeneracy the calibration cannot see.
+
+    The control is the nominal coupling: at 5 W/K the fit returns the plant's own two losses and the
+    readings have to be the bias section's 1.0x row.
+    """
+    point = calibration_point(power_w)
+    rows = []
+    for coupling in couplings:
+        losses = calibration_fit(point, coupling)
+        row = {"coupling": coupling, "plate_loss": losses[0], "load_loss": losses[1],
+               "total": losses[0] + losses[1], "power_w": power_w}
+        for name, channel, bias in cases:
+            if channel is None or bias != 1.0:
+                continue
+            r = _residual_run(name, channel, bias, model_losses=losses, model_coupling=coupling)
+            key = "probe" if channel == 1 else "plate"
+            row[key + "_reads"] = r["difference_k"]
+            row[key + "_names"] = r["named"]
+            row[key + "_right"] = r["right"]
+        rows.append(row)
+    return rows
+
+
+def calibration_table(rows) -> str:
+    """The table on its own, for the page."""
+    return "\n".join([ln for ln in calibration_markdown(rows).splitlines() if ln.startswith("|")])
+
+
+def calibration_markdown(rows) -> str:
+    import textwrap
+    out = [CAL_START,
+           "| the coupling it is told | the plate's loss it gives | the load's loss it gives "
+           "| the total it gives | a probe +1 K reads | a plate +1 K reads |",
+           "| ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for r in rows:
+        out.append("| %.1f W/K | %.2f W/K | %.2f W/K | %.2f W/K | %+.2f K | %+.2f K |" % (
+            r["coupling"], r["plate_loss"], r["load_loss"], r["total"],
+            r["probe_reads"], r["plate_reads"]))
+    out.append("")
+    point = calibration_point(rows[0]["power_w"])
+    true = [r for r in rows if abs(r["coupling"] - NOMINAL.coupling_w_per_k) < 1e-9][0]
+    totals = [r["total"] for r in rows]
+    reads = [r["probe_reads"] for r in rows]
+    wrong = [r for r in rows if not (r["probe_right"] and r["plate_right"])]
+    out.append(textwrap.fill(
+        "Hold the element at %.1f W and wait: the cell settles at %.2f C on the plate and %.2f C on the "
+        "load, %.1f K and %.1f K above a %.0f C room. Both channels are instrumented, so the run gives "
+        "two numbers, and the load's own balance reads its loss off the difference between them - "
+        "``UA_load = k_c (T_plate - T_load) / (T_load - T_amb)`` - after which the total balance gives "
+        "the plate's. That is two equations and two unknowns, and it closes the band the section above "
+        "left open: the row at the plant's own coupling recovers %.2f and %.2f W/K, which is the plant, "
+        "and reads a one kelvin probe bias at %+.2f K and a plate bias at %+.2f K, the bias section's "
+        "1.0x row to the hundredth." % (
+            point["power_w"], point["plate_c"], point["load_c"], point["rise_plate_k"],
+            point["rise_load_k"], point["ambient_c"], true["plate_loss"], true["load_loss"],
+            true["probe_reads"], true["plate_reads"]), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "What it needs is the coupling, and that is the other number nobody measured. Sweep it and every "
+        "row still reproduces the measured point exactly - the fit is built to - while the two losses "
+        "move: the load's from %.2f to %.2f W/K and the total from %.2f to %.2f, %.0f%%, so the "
+        "calibration is not wrong about the energy and is free about where it leaves. What a bias reads "
+        "as moves with it, from %+.2f to %+.2f K on the probe, and %d of the %d rows name the wrong "
+        "channel or neither. So the fix the Limits proposed works, and the number it has to be given is "
+        "the one the file has never measured either: the coupling between the plate and the load." % (
+            min(r["load_loss"] for r in rows), max(r["load_loss"] for r in rows),
+            min(totals), max(totals), 100.0 * (max(totals) / min(totals) - 1.0),
+            min(reads), max(reads), len(wrong), len(rows)), width=92))
+    out.append("")
+    out.append(textwrap.fill(
+        "A second power does not separate them, and that is worth saying because it is the obvious next "
+        "thing to try. At 25 W and at 60 W the point gives the same two losses to a hundredth, because "
+        "the two rises stay in one ratio and the equations are the same ones rescaled. What separates a "
+        "loss from a coupling is time and not level: the plate's own time constant is %.0f s and the "
+        "load's is %.0f s, so a step from one power to another carries the split in the shape of its "
+        "response rather than in its size. That is a different experiment, and it is not in this file." % (
+            NOMINAL.plate_j_per_k / NOMINAL.plate_loss_w_per_k,
+            NOMINAL.load_j_per_k / NOMINAL.load_loss_w_per_k), width=92))
+    out.append("")
+    off = wrong[0]
+    out.append(textwrap.fill(
+        "The bias section's own test says the diagnosis never names the wrong channel, only the undecided "
+        "one, and the coupling sweep does not break it: the %.1f W/K row takes a one kelvin plate bias "
+        "below the threshold and calls it neither, which is that same failure - the sign is intact and "
+        "the magnitude is not - and it happens on a model that fits the calibration point exactly. So a "
+        "calibration run buys the losses and not the diagnosis: the two things the point cannot separate "
+        "are the split and the coupling, and the attenuation depends on both." % off["coupling"], width=92))
+    out.append(CAL_END)
+    return "\n".join(out)
 
 
 if __name__ == '__main__':
