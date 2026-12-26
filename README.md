@@ -29,7 +29,7 @@ python bench.py
 python -m unittest discover -s tests -v
 ```
 
-The suite is 137 tests over twenty-four classes and takes about two and a half minutes together, which is
+The suite is 138 tests over twenty-five classes and takes about two and a half minutes together, which is
 longer than one command window; `unittest` is already granular, so a class at a time is the slice that
 fits, for example `python -m unittest tests.test_thermal.ThermalTest`. The whole suite is the same
 claim as every class run one after another.
@@ -964,8 +964,9 @@ is protection in neither case.
 ## What the cutout is worth when the probe has failed
 
 The cutout above is a switch on one reading, and the Limits close by saying this is still not
-firmware: no watchdog, no independent sensor, no fail-safe path. The first of those three is the one a
-simulation can answer, and it is not a second piece of code, it is a second reading. A probe that fails
+firmware: no independent sensor and no fail-safe path, with the watchdog priced rather than shipped.
+The one a simulation can answer is the voting question, and it is not a second piece of code, it is
+a second reading. A probe that fails
 low is a probe that tells the switch the load is cold while the plate cooks, and a cutout that trusts
 it is not a cutout. `thermal.simulate(sensor_fault=...)` sticks a channel at a value, so the failure
 here is a sensor that has failed rather than drifted, and `Cutout(channels=(0, 1))` takes the highest
@@ -1442,8 +1443,9 @@ in front of it cannot be inverted at all. The heater cannot cool actively, and t
   silent - a 52 C limit never fires while the plate peaks at 55.39 C - or harmful, 47.5 C firing four
   times and holding the element off for a quarter of the run while leaving the plate at the same
   55.39 C. On the plate it holds: 49.55 C under a 49 C limit with a fast sensor, 53.64 C with a 30 s
-  one. This is still not firmware: no watchdog, no independent sensor, no fail-safe path - and the first of
-  those three is now priced (`cutout_vote`, the section above): a probe stuck at 30 C leaves a cutout on
+  one. This is still not firmware: no independent sensor and no fail-safe path - and the watchdog, which
+  is the first of the three a simulation can answer, is priced (`cutout_vote`, the section above) and
+  then built (`watchdog_rows`, the section below): a probe stuck at 30 C leaves a cutout on
   that probe silent while the plate reaches 75.17 C, a sensor on the plate holds it at 52.71 C at 42.6%
   of the run with the element off, and an OR vote converts a probe stuck at 80 C into a stopped cell
   (22.00 C, never at setpoint). The watchdog that compares the two channels instead of voting them is in

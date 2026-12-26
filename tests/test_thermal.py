@@ -1291,5 +1291,17 @@ class BiasSizeTest(unittest.TestCase):
             self.assertIn(line, text)
 
 
+class ClaimTests(unittest.TestCase):
+    """Claims in the README that a check can hold, rather than ones only a reader can catch."""
+
+    def test_the_limits_do_not_call_the_watchdog_absent(self):
+        """The watchdog is built, so no sentence may say there is none."""
+        here = pathlib.Path(__file__).resolve().parent
+        text = (here.parent / "README.md").read_text().lower()
+        self.assertNotIn("no watchdog", text)
+        import bench
+        self.assertTrue(hasattr(bench, "watchdog_rows"))
+
+
 if __name__ == '__main__':
     unittest.main()
