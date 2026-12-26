@@ -1034,6 +1034,12 @@ def build_page():
 
 
 def main(argv):
+    # the generator creates the directories it writes into, so deleting results/, figures/ and docs/
+    # and running it is the same as deleting only the files: a missing directory used to raise
+    # FileNotFoundError out of matplotlib's savefig, which read as a broken generator rather than a
+    # missing mkdir
+    for name in ('results', 'figures', 'docs'):
+        (ROOT / name).mkdir(parents=True, exist_ok=True)
     if '--only' in argv:
         name = argv[argv.index('--only') + 1]
         if name == 'page':

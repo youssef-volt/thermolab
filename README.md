@@ -49,7 +49,9 @@ write has a block in this file, and a test checks that: a section that silently 
 pass.
 
 The check that these are the numbers the current code produces: clone the repository, run the
-generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
+generator above, and require `git status` empty. The generator creates `results/`, `figures/` and
+`docs/` if they are not there, so deleting the directories is the same test as deleting their
+contents. Nothing here is cached, so that re-simulates
 every number rather than replaying a saved file.
 
 The workflow in `.github/workflows/ci.yml` does that on every push, and it is the one place the whole
