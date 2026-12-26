@@ -5,6 +5,7 @@
   <img alt="deps" src="https://img.shields.io/badge/deps-numpy%C2%B7%20matplotlib-0b7285?style=flat-square">
   <img alt="control" src="https://img.shields.io/badge/control-thermal-1f6f43?style=flat-square">
   <img alt="code licence" src="https://img.shields.io/badge/code%20licence-MIT-1f6f43?style=flat-square">
+  <img alt="ci" src="https://github.com/youssef-volt/thermolab/actions/workflows/ci.yml/badge.svg">
 </p>
 
 <p align="center">
@@ -50,6 +51,12 @@ pass.
 The check that these are the numbers the current code produces: clone the repository, run the
 generator above, and require `git status` empty. Nothing here is cached, so that re-simulates
 every number rather than replaying a saved file.
+
+The workflow in `.github/workflows/ci.yml` does that on every push, and it is the one place the whole
+generator runs in a single go, since a runner has no command window to fit into. The README, the page
+and the figures have to come back byte for byte; the `results/*.json` files are compared number by
+number at a relative 1e-9 by `tools/check_committed.py`, which prints the largest difference it found,
+because the runner is not the machine the files were written on.
 
 `bench.py` regenerates both figures, the README tables (the main results, the sensor-lag table and the
 actuator-lag table), and `results/bench.json` and `results/actuator.json`. No hardware, data download, or external service is needed.

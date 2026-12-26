@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  rebuild-and-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "numpy==2.2.6" "matplotlib==3.10.9"
+      # the generator is longer than one command window and a runner has no such limit, so the whole
+      # thing runs here in one go rather than in sections
+      - name: the committed tables, page and figures are what this code produces
+        run: |
+          mkdir -p /tmp/committed
+          cp results/*.json /tmp/committed/
+          rm -rf results/*.json docs figures
+          python bench.py
+          git status --short -- README.md docs figures
+          test -z "$(git status --short -- README.md docs figures)"
+          for f in /tmp/committed/*.json; do
+            python tools/check_committed.py "$f" "results/$(basename "$f")" --rtol 1e-9
+          done
+      - name: the checks
+        run: python -m unittest discover -s tests
